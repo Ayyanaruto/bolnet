@@ -1,0 +1,207 @@
+/**
+ * The phone channel's one tool.
+ *
+ * Sarvam's agent runs the conversation — its own recognition, LLM and speech —
+ * and calls this mid-call for the actual number. Bolnet owns the data and the
+ * sentence; the agent is told to say `speak` exactly as given and never to
+ * invent, round or reword a price.
+ *
+ * Three properties matter more than anything else here:
+ *
+ *  1. **`speak` is identical to the web answer** for the same query, because
+ *     both run `answerForRecord` over the same resolver and data tiers. A
+ *     judge comparing the phone and the screen must hear the same words.
+ *  2. **It answers inside a budget.** The agent gives up at 8s and the brief
+ *     asks for 3s, so the hot cache and the store are tried first and a live
+ *     call is only started if what remains could plausibly finish.
+ *  3. **It is stateless.** No session, no caller identity. Continuity comes
+ *     from `previousMarket`, which the agent passes back from its own context,
+ *     so nothing about a caller is retained between calls.
+ */
+
+import type { Logger } from 'pino';
+import { z } from 'zod';
+import type { Freshness, MarketRef, PriceRecord } from '../../shared/types.js';
+import type { PriceService } from '../core/priceService.js';
+import type { CommodityDictionary } from '../nlu/commodities.js';
+import type { MarketIndex } from '../nlu/markets.js';
+import type { PriceStore } from '../sources/store.js';
+import type { AnswerBuilder } from '../answer/builder.js';
+import { answerForRecord } from '../core/answerForRecord.js';
+
+/** What the agent sends. Raw words, in whatever script the caller used. */
+export const MandiPriceRequest = z.object({
+  commodity: z.string().min(1).max(100),
+  market: z.string().min(1).max(100),
+  state: z.string().max(100).optional(),
+  /** The mandi quoted a moment ago, so a second lookup can compare. */
+  previousMarket: z.string().max(100).optional(),
+});
+
+export type MandiPriceRequest = z.infer<typeof MandiPriceRequest>;
+
+export type ToolStatus = 'ok' | 'ambiguous' | 'not_found' | 'no_data' | 'stale';
+
+export interface MandiPriceResponse {
+  status: ToolStatus;
+  /** Devanagari, ready to say as-is. */
+  speak: string;
+  /** At most 3, and only when the mandi was ambiguous. */
+  options?: string[];
+  record?: PriceRecord;
+  freshness?: Freshness;
+}
+
+/**
+ * Total time this endpoint may take. The agent waits 8s; answering well inside
+ * that keeps the caller from hearing the failure line.
+ */
+export const TOOL_BUDGET_MS = 3_000;
+
+export interface MandiPriceToolDeps {
+  service: PriceService;
+  store: PriceStore;
+  dictionary: CommodityDictionary;
+  markets: MarketIndex;
+  answers: AnswerBuilder;
+  logger: Logger;
+  budgetMs?: number;
+  now?: () => number;
+}
+
+export class MandiPriceTool {
+  private readonly budgetMs: number;
+  private readonly now: () => number;
+
+  constructor(private readonly deps: MandiPriceToolDeps) {
+    this.budgetMs = deps.budgetMs ?? TOOL_BUDGET_MS;
+    this.now = deps.now ?? Date.now;
+  }
+
+  async handle(request: MandiPriceRequest): Promise<MandiPriceResponse> {
+    const startedAt = this.now();
+    const { dictionary, markets, answers } = this.deps;
+
+    // --- the crop ---
+    const commodity = dictionary.canonicalName(request.commodity);
+    if (commodity === null) {
+      return { status: 'not_found', speak: answers.commodityNotFound() };
+    }
+
+    // --- the mandi ---
+    // The previously-quoted mandi is the phone channel's version of the web
+    // engine's conversation context, and it is the stronger hint: a caller who
+    // just heard about Lasalgaon and then says "येवला" means the Yeola in
+    // Nashik, not the Yawal in Jalgaon. Without this the agent would read a
+    // menu for a question the caller had effectively already narrowed.
+    const previousMarket =
+      request.previousMarket === undefined || request.previousMarket.trim() === ''
+        ? null
+        : markets.find(request.previousMarket).best;
+
+    const match = markets.find(request.market, {
+      preferState: previousMarket?.state ?? request.state,
+      ...(previousMarket === null ? {} : { preferDistrict: previousMarket.district }),
+    });
+
+    if (match.best === null && match.options.length > 1) {
+      const options = match.options.slice(0, 3);
+      return {
+        status: 'ambiguous',
+        speak: answers.chooseMarket(options),
+        options: options.map((o) => spokenName(o)),
+      };
+    }
+
+    if (match.best === null) {
+      return { status: 'not_found', speak: answers.marketNotFound() };
+    }
+
+    const market = match.best;
+
+    // --- the price ---
+    const spent = this.now() - startedAt;
+    const result = await this.deps.service.resolve(
+      { commodity, market: market.market, state: market.state },
+      { budgetMs: Math.max(0, this.budgetMs - spent) },
+    );
+
+    const record = result.records[0];
+    if (record === undefined) {
+      // Offer a neighbour rather than a dead end, same as the web channel.
+      const nearby = this.deps.store.nearbyMarketsWithData(
+        commodity,
+        market.district,
+        market.market,
+        1,
+      )[0];
+
+      return {
+        status: 'no_data',
+        speak:
+          nearby === undefined
+            ? answers.noDataAtAll(commodity)
+            : answers.noDataHereOfferNearby(commodity, nearby),
+        ...(nearby === undefined ? {} : { options: [spokenName(nearby)] }),
+      };
+    }
+
+    // Resolved above; read its price from the store rather than trusting any
+    // number in the request.
+    const previous = this.previousRecord(commodity, previousMarket, market);
+    const { reply, status } = answerForRecord(answers, record, previous);
+
+    this.deps.logger.info(
+      {
+        commodity,
+        market: market.market,
+        status,
+        freshness: result.freshness,
+        elapsedMs: this.now() - startedAt,
+      },
+      'phone tool answered',
+    );
+
+    return {
+      status,
+      speak: reply,
+      record,
+      ...(result.freshness === null ? {} : { freshness: result.freshness }),
+    };
+  }
+
+  /**
+   * Looks up what the caller was told a moment ago, so the answer can compare.
+   *
+   * Read from the store rather than trusted from the request: the agent sends
+   * a mandi name, not a price, and inventing the earlier number would be
+   * exactly the kind of fabrication this endpoint exists to prevent.
+   */
+  private previousRecord(
+    commodity: string,
+    previous: MarketRef | null,
+    current: MarketRef,
+  ): PriceRecord | undefined {
+    if (previous === null) return undefined;
+    // Comparing a mandi with itself is not a comparison.
+    if (previous.market === current.market) return undefined;
+
+    return (
+      this.deps.store.findLatest({
+        commodity,
+        market: previous.market,
+        state: previous.state,
+      }) ?? undefined
+    );
+  }
+}
+
+/**
+ * The name as the agent should read it out: no sub-yard qualifier, no APMC.
+ * Matches how the spoken sentence names the same mandi.
+ */
+function spokenName(market: Pick<MarketRef, 'market'>): string {
+  const base = market.market.split('(')[0] ?? market.market;
+  const trimmed = base.replace(/\bAPMC\b/gi, '').replace(/\s+/g, ' ').trim();
+  return trimmed === '' ? base.trim() : trimmed;
+}

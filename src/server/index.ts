@@ -53,6 +53,11 @@ async function main(): Promise<void> {
     getCapabilities: data.getCapabilities,
     conversation: { engine: data.engine, events: data.events },
     voice: { sarvam: data.sarvam, metrics: data.metrics },
+    tools: {
+      tool: data.mandiPriceTool,
+      token: config.BOLNET_TOOL_TOKEN,
+      metrics: data.metrics,
+    },
     metrics: data.metrics,
     // In the built image the server sits at dist/server/, the client at
     // dist/client/ — resolve relative to this file rather than the cwd.

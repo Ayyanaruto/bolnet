@@ -26,6 +26,8 @@ import { TurnEngine } from './engine/turnEngine.js';
 import { EventHub } from './events.js';
 import { SarvamVoice } from './voice/sarvam.js';
 import { Metrics } from './metrics.js';
+import { MandiPriceTool } from './tools/mandiPrice.js';
+import { AnswerBuilder } from './answer/builder.js';
 
 /** How many crops the refresher keeps warm, from the dictionary's order. */
 const REFRESH_TOP_CROPS = 30;
@@ -39,6 +41,8 @@ export interface DataLayer {
   sessions: SessionStore;
   engine: TurnEngine;
   events: EventHub;
+  /** The phone channel's lookup, sharing the engine's resolver and wording. */
+  mandiPriceTool: MandiPriceTool;
   refresher: Refresher | null;
   breaker: CircuitBreaker;
   /** Absent when SARVAM_API_KEY is not set. */
@@ -119,6 +123,18 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     sessions,
     logger,
     onStep: (sessionId, step) => events.publish(sessionId, step),
+  });
+
+  // One AnswerBuilder shared with the tool, so the phone and the web cannot
+  // word the same answer differently.
+  const answers = new AnswerBuilder({ dictionary });
+  const mandiPriceTool = new MandiPriceTool({
+    service,
+    store,
+    dictionary,
+    markets,
+    answers,
+    logger,
   });
 
   let refresher: Refresher | null = null;
@@ -231,6 +247,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     sessions,
     engine,
     events,
+    mandiPriceTool,
     refresher,
     breaker,
     sarvam,

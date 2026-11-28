@@ -1,0 +1,405 @@
+/**
+ * The phone tool's contract, as the brief specifies it: every status value,
+ * options capped at 3, bearer auth on and off, an answer inside the budget on
+ * cached data, and `speak` identical to the web answer for the same query.
+ *
+ * That last one is the point of the whole design. A judge who calls the number
+ * and opens the page at the same time must hear and see the same words.
+ */
+
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../app.js';
+import { loadConfig } from '../config.js';
+import { Readiness } from '../readiness.js';
+import { buildDataLayer } from '../dataLayer.js';
+import { MandiPriceTool } from './mandiPrice.js';
+import { PriceStore } from '../sources/store.js';
+import { PriceService } from '../core/priceService.js';
+import { MarketIndex } from '../nlu/markets.js';
+import { AnswerBuilder } from '../answer/builder.js';
+import { loadCommodityDictionary } from '../nlu/commodities.js';
+import { makeRecord, silentLogger } from '../../test/helpers.js';
+import type { PriceRecord, PriceSource } from '../../shared/types.js';
+
+const dictionary = loadCommodityDictionary('data/commodities.json');
+const TODAY = new Date('2026-11-28T10:00:00Z');
+
+function records(): PriceRecord[] {
+  return [
+    makeRecord({
+      market: 'Lasalgaon(Vinchur)', district: 'Nashik', commodity: 'Onion',
+      modalPrice: 2800, minPrice: 1200, maxPrice: 3400, source: 'seed',
+    }),
+    makeRecord({
+      market: 'APMC Yeola', district: 'Nashik', commodity: 'Onion',
+      modalPrice: 2300, source: 'seed',
+    }),
+    makeRecord({
+      market: 'APMC Yawal', district: 'Jalgaon', commodity: 'Onion',
+      modalPrice: 2000, source: 'seed',
+    }),
+    makeRecord({
+      market: 'APMC Pune', district: 'Pune', commodity: 'Tomato',
+      modalPrice: 1500, source: 'seed',
+    }),
+    makeRecord({
+      market: 'Khed(Chakan)', district: 'Pune', commodity: 'Onion',
+      modalPrice: 3600, source: 'seed',
+    }),
+  ];
+}
+
+function tool(rows: PriceRecord[] = records(), live?: PriceSource) {
+  const logger = silentLogger();
+  const store = new PriceStore({ path: ':memory:', logger });
+  store.upsertMany(rows);
+
+  return new MandiPriceTool({
+    store,
+    service: new PriceService({ store, live, logger, refreshIntervalMin: 60 }),
+    dictionary,
+    markets: new MarketIndex(store.listMarkets()),
+    answers: new AnswerBuilder({ dictionary, today: TODAY }),
+    logger,
+  });
+}
+
+describe('status: ok', () => {
+  it('returns a ready-to-say sentence and the record behind it', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+
+    expect(result.status).toBe('ok');
+    expect(result.speak).toContain('2,800 रुपये क्विंटल');
+    expect(result.speak).toMatch(/[ऀ-ॿ]/);
+    expect(result.record?.market).toBe('Lasalgaon(Vinchur)');
+    expect(result.freshness).toBe('seed');
+    // No menu on a confident answer.
+    expect(result.options).toBeUndefined();
+  });
+
+  it('accepts the caller\'s own words in any script', async () => {
+    for (const [crop, market] of [
+      ['प्याज़', 'लासलगाँव'],
+      ['कांदा', 'lasalgaon'],
+      ['onion', 'Lasalgaon'],
+      ['pyaz', 'लासलगाँव'],
+    ]) {
+      const result = await tool().handle({ commodity: crop as string, market: market as string });
+      expect(result.status, `${crop} @ ${market}`).toBe('ok');
+    }
+  });
+
+  it('compares against the mandi quoted a moment ago', async () => {
+    const result = await tool().handle({
+      commodity: 'प्याज़',
+      market: 'येवला',
+      state: 'Maharashtra',
+      previousMarket: 'लासलगाँव',
+    });
+
+    expect(result.status).toBe('ok');
+    expect(result.speak).toContain('500 रुपये कम');
+    expect(result.speak).toContain('Lasalgaon');
+  });
+
+  it('ignores a previousMarket that is the same mandi', async () => {
+    const result = await tool().handle({
+      commodity: 'प्याज़',
+      market: 'लासलगाँव',
+      previousMarket: 'लासलगाँव',
+    });
+    // Comparing a mandi with itself is not a comparison.
+    expect(result.speak).not.toContain('ज़्यादा।');
+    expect(result.speak).toContain('सबसे कम');
+  });
+
+  it('ignores an unresolvable previousMarket rather than failing', async () => {
+    const result = await tool().handle({
+      commodity: 'प्याज़',
+      market: 'लासलगाँव',
+      previousMarket: 'ढिंढोरा',
+    });
+    expect(result.status).toBe('ok');
+  });
+});
+
+describe('status: ambiguous', () => {
+  it('offers at most three named options', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'येवला' });
+
+    expect(result.status).toBe('ambiguous');
+    expect(result.options).toBeDefined();
+    expect(result.options?.length).toBeGreaterThan(1);
+    expect(result.options?.length).toBeLessThanOrEqual(3);
+    expect(result.speak).toContain('दबाइए');
+    // No record is returned when nothing was decided.
+    expect(result.record).toBeUndefined();
+  });
+
+  it('names options without the APMC noise or the sub-yard qualifier', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'येवला' });
+    for (const option of result.options ?? []) {
+      expect(option).not.toContain('APMC');
+      expect(option).not.toContain('(');
+    }
+  });
+
+  it('uses the state to settle an ambiguous name when one is given', async () => {
+    // Both Yeola and Yawal are Maharashtra, so state alone cannot settle it;
+    // this pins that the parameter is at least honoured without throwing.
+    const result = await tool().handle({
+      commodity: 'प्याज़',
+      market: 'येवला',
+      state: 'Maharashtra',
+    });
+    expect(['ok', 'ambiguous']).toContain(result.status);
+  });
+});
+
+describe('status: not_found', () => {
+  it('reports an unknown crop', async () => {
+    const result = await tool().handle({ commodity: 'ड्रैगनफ्रूट', market: 'लासलगाँव' });
+    expect(result.status).toBe('not_found');
+    expect(result.speak).toContain('फसल');
+  });
+
+  it('reports an unknown mandi', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'ढिंढोरा' });
+    expect(result.status).toBe('not_found');
+    expect(result.speak).toContain('मंडी');
+  });
+});
+
+describe('status: no_data', () => {
+  it('offers a nearby mandi that actually holds the crop', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'पुणे' });
+
+    expect(result.status).toBe('no_data');
+    expect(result.speak).toContain('Khed');
+    expect(result.options).toEqual(['Khed']);
+  });
+
+  it('says so plainly when no neighbour has it', async () => {
+    const only = tool([
+      makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Tomato', source: 'seed' }),
+    ]);
+    const result = await only.handle({ commodity: 'प्याज़', market: 'पुणे' });
+    expect(result.status).toBe('no_data');
+    expect(result.options).toBeUndefined();
+  });
+});
+
+describe('status: stale', () => {
+  it('announces a price older than a week as unavailable', async () => {
+    const old = tool([
+      makeRecord({
+        market: 'Lasalgaon(Vinchur)', district: 'Nashik', commodity: 'Onion',
+        arrivalDate: '2026-11-01', modalPrice: 2000, source: 'seed',
+      }),
+    ]);
+
+    const result = await old.handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+    expect(result.status).toBe('stale');
+    expect(result.speak).toContain('ताज़ा भाव उपलब्ध नहीं है');
+    // The record still comes back, so the agent's logs hold what was quoted.
+    expect(result.record).toBeDefined();
+  });
+});
+
+describe('the latency budget', () => {
+  it('answers from cached data well inside 3 seconds', async () => {
+    const started = Date.now();
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+    expect(result.status).toBe('ok');
+    expect(Date.now() - started).toBeLessThan(3_000);
+  });
+
+  it('skips a live call it cannot finish rather than overrunning', async () => {
+    let called = false;
+    const slow: PriceSource = {
+      name: 'slow',
+      getPrices: async () => {
+        called = true;
+        await new Promise((r) => setTimeout(r, 8_000));
+        return [];
+      },
+    };
+
+    const logger = silentLogger();
+    const store = new PriceStore({ path: ':memory:', logger });
+    store.upsertMany(records());
+
+    const tight = new MandiPriceTool({
+      store,
+      service: new PriceService({ store, live: slow, logger, refreshIntervalMin: 60 }),
+      dictionary,
+      markets: new MarketIndex(store.listMarkets()),
+      answers: new AnswerBuilder({ dictionary, today: TODAY }),
+      logger,
+      // Less than the service's minimum live budget, so the call is not started.
+      budgetMs: 200,
+    });
+
+    const result = await tight.handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+    expect(called).toBe(false);
+    expect(result.status).toBe('ok');
+  });
+});
+
+describe('the phone and the web say the same words', () => {
+  it('matches /api/turn exactly for the same query', async () => {
+    // The guarantee the whole tool design exists for. Both paths run the same
+    // resolver, the same data tiers and the same answer builder.
+    const logger = silentLogger();
+    const { config } = loadConfig({});
+    const readiness = new Readiness();
+    const data = buildDataLayer({
+      config, logger, readiness, dbPath: ':memory:', startRefresher: false,
+    });
+
+    const app = await buildApp({
+      config, logger, readiness,
+      getCapabilities: data.getCapabilities,
+      conversation: { engine: data.engine, events: data.events },
+      tools: { tool: data.mandiPriceTool },
+      clientDir: '/nonexistent',
+    });
+
+    const web = await app.inject({
+      method: 'POST',
+      url: '/api/turn',
+      payload: { sessionId: 'parity', text: 'लासलगाँव में प्याज़ का भाव' },
+    });
+
+    const phone = await app.inject({
+      method: 'POST',
+      url: '/api/tools/mandi-price',
+      payload: { commodity: 'प्याज़', market: 'लासलगाँव' },
+    });
+
+    expect(phone.statusCode).toBe(200);
+    expect(phone.json().speak).toBe(web.json().reply);
+    expect(phone.json().record.modalPrice).toBe(web.json().record.modalPrice);
+
+    await app.close();
+    await data.shutdown();
+  });
+});
+
+describe('bearer auth', () => {
+  async function appWithToken(token?: string) {
+    const logger = silentLogger();
+    const { config } = loadConfig({});
+    const readiness = new Readiness();
+    const data = buildDataLayer({
+      config, logger, readiness, dbPath: ':memory:', startRefresher: false,
+    });
+
+    const app = await buildApp({
+      config, logger, readiness,
+      getCapabilities: data.getCapabilities,
+      tools: { tool: data.mandiPriceTool, token },
+      clientDir: '/nonexistent',
+    });
+    return { app, data };
+  }
+
+  const body = { commodity: 'प्याज़', market: 'लासलगाँव' };
+
+  it('is open when no token is configured, so a keyless clone can be tested', async () => {
+    const { app, data } = await appWithToken(undefined);
+    const res = await app.inject({ method: 'POST', url: '/api/tools/mandi-price', payload: body });
+    expect(res.statusCode).toBe(200);
+    await app.close();
+    await data.shutdown();
+  });
+
+  it('rejects a request with no token when one is configured', async () => {
+    const { app, data } = await appWithToken('s3cret-token-value-long-enough');
+    const res = await app.inject({ method: 'POST', url: '/api/tools/mandi-price', payload: body });
+    expect(res.statusCode).toBe(401);
+    expect(res.json()).toEqual({ error: 'unauthorized' });
+    await app.close();
+    await data.shutdown();
+  });
+
+  it.each([
+    ['wrong token', 'Bearer wrong-token-entirely'],
+    ['no Bearer prefix', 's3cret-token-value-long-enough'],
+    ['empty bearer', 'Bearer '],
+    ['a prefix of the real token', 'Bearer s3cret'],
+    ['the token plus extra', 'Bearer s3cret-token-value-long-enoughX'],
+  ])('rejects %s', async (_label, header) => {
+    const { app, data } = await appWithToken('s3cret-token-value-long-enough');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tools/mandi-price',
+      headers: { authorization: header },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(401);
+    await app.close();
+    await data.shutdown();
+  });
+
+  it('accepts the correct token', async () => {
+    const { app, data } = await appWithToken('s3cret-token-value-long-enough');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/tools/mandi-price',
+      headers: { authorization: 'Bearer s3cret-token-value-long-enough' },
+      payload: body,
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().status).toBe('ok');
+    await app.close();
+    await data.shutdown();
+  });
+
+  it('guards the call-end hook with the same token', async () => {
+    const { app, data } = await appWithToken('s3cret-token-value-long-enough');
+
+    const denied = await app.inject({
+      method: 'POST', url: '/api/tools/call-end', payload: { durationSeconds: 42 },
+    });
+    expect(denied.statusCode).toBe(401);
+
+    const allowed = await app.inject({
+      method: 'POST',
+      url: '/api/tools/call-end',
+      headers: { authorization: 'Bearer s3cret-token-value-long-enough' },
+      payload: { durationSeconds: 42, outcome: 'answered', turns: 3 },
+    });
+    expect(allowed.statusCode).toBe(200);
+
+    await app.close();
+    await data.shutdown();
+  });
+});
+
+describe('request validation', () => {
+  it('rejects a body missing the crop or the mandi', async () => {
+    const logger = silentLogger();
+    const { config } = loadConfig({});
+    const readiness = new Readiness();
+    const data = buildDataLayer({
+      config, logger, readiness, dbPath: ':memory:', startRefresher: false,
+    });
+    const app = await buildApp({
+      config, logger, readiness,
+      getCapabilities: data.getCapabilities,
+      tools: { tool: data.mandiPriceTool },
+      clientDir: '/nonexistent',
+    });
+
+    for (const payload of [{}, { commodity: 'प्याज़' }, { market: 'लासलगाँव' }]) {
+      const res = await app.inject({
+        method: 'POST', url: '/api/tools/mandi-price', payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+
+    await app.close();
+    await data.shutdown();
+  });
+});

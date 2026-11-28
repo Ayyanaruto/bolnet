@@ -26,6 +26,7 @@ import type { RuleParser } from '../nlu/parser.js';
 import type { SessionStore } from '../session/store.js';
 import type { PriceStore } from '../sources/store.js';
 import { AnswerBuilder } from '../answer/builder.js';
+import { answerForRecord } from '../core/answerForRecord.js';
 import { safeTranscript } from '../logger.js';
 
 export interface TurnInput {
@@ -362,22 +363,8 @@ export class TurnEngine {
       `${result.records.length} records, latest ${record.arrivalDate} (${result.freshness})`,
     );
 
-    const previous = session.lastRecord;
-    const isStale = this.answers.isStale(record);
-
-    let reply: string;
-    if (isStale) {
-      reply = this.answers.stalePrice(record);
-    } else if (
-      previous !== undefined &&
-      // Compare only like with like: a different crop is not a comparison.
-      previous.commodity === record.commodity &&
-      previous.market !== record.market
-    ) {
-      reply = this.answers.comparison(record, previous);
-    } else {
-      reply = this.answers.price(record);
-    }
+    // Shared with the phone tool, so both channels word an answer identically.
+    const { reply, status } = answerForRecord(this.answers, record, session.lastRecord);
 
     session.lastCommodity = commodity;
     session.lastMarket = market;
@@ -389,7 +376,7 @@ export class TurnEngine {
     return this.reply(session, {
       reply,
       record,
-      status: isStale ? 'stale' : 'ok',
+      status,
       ...(result.freshness === null ? {} : { freshness: result.freshness }),
     });
   }

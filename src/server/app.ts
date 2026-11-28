@@ -19,6 +19,7 @@ import type { Readiness } from './readiness.js';
 import type { Capabilities } from '../shared/types.js';
 import { registerTurnRoutes, type TurnRouteDeps } from './routes/turn.js';
 import { registerVoiceRoutes, type VoiceRouteDeps } from './routes/voice.js';
+import { registerToolRoutes, type ToolRouteDeps } from './routes/tools.js';
 import { BREAKER_STATE_VALUES, type Metrics } from './metrics.js';
 
 export interface AppDeps {
@@ -39,6 +40,8 @@ export interface AppDeps {
   conversation?: TurnRouteDeps;
   /** Speech endpoints. Absent means /api/stt and /api/tts answer 501. */
   voice?: VoiceRouteDeps;
+  /** The phone agent's endpoints. */
+  tools?: ToolRouteDeps;
   /** Absent in tests that do not care about instrumentation. */
   metrics?: Metrics | undefined;
 }
@@ -155,6 +158,10 @@ export async function buildApp(deps: AppDeps) {
 
   if (deps.voice !== undefined) {
     registerVoiceRoutes(app, deps.voice);
+  }
+
+  if (deps.tools !== undefined) {
+    registerToolRoutes(app, deps.tools);
   }
 
   // --- static client ---
