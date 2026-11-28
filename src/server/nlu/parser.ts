@@ -67,6 +67,22 @@ const STOPWORD_SOURCES = [
   'आहे', // Marathi "is"
   'किती', // Marathi "how much"
   'मध्ये', // Marathi "in"
+  // Demonstratives and the "वाला" qualifier, which attach themselves to a
+  // place name in ordinary speech: "वो नाशिक वाली मंडी". The LLM strips these
+  // most of the time but not always — measured at three runs in four on the
+  // same sentence — so the cleanup has to be deterministic rather than
+  // trusted to the model.
+  'वाला',
+  'वाली',
+  'वाले',
+  'वो',
+  'ये',
+  'यह',
+  'उस',
+  'इस',
+  'अरे',
+  'कोई',
+  'जरा',
   // Spelled-out amounts, which recognisers write as words.
   'एक',
   'दो',
@@ -216,6 +232,21 @@ const STOPWORD_SOURCES_LATIN = [
   'okay',
   'thik',
   'bilkul',
+  // Latin spellings of the same demonstratives and qualifiers.
+  'vala',
+  'vali',
+  'vale',
+  'wala',
+  'wali',
+  'wale',
+  'vo',
+  'ye',
+  'yah',
+  'us',
+  'is',
+  'are',
+  'koi',
+  'jara',
 ];
 
 /**
