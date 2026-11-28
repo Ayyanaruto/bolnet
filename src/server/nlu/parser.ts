@@ -109,6 +109,23 @@ const STOPWORDS = new Set([
   'hi',
   'hay',
   'salam',
+  // Yes and no, for the same reason: a bare "हाँ" is caught as an answer
+  // before this point, so anything reaching here is politeness attached to a
+  // real question ("हाँ, लासलगाँव में प्याज़ का भाव") and must not be mistaken
+  // for part of the mandi's name.
+  'han',
+  'ha',
+  'hanji',
+  'nahin',
+  'nahi',
+  'na',
+  'nako',
+  'yes',
+  'no',
+  'ok',
+  'okay',
+  'thik',
+  'bilkul',
 ]);
 
 /** Phrases that mean "say that again". */
@@ -147,6 +164,34 @@ const HELP_PATTERNS = [
 
 /** Greetings, which get the opening line rather than a shrug. */
 const GREETING_PATTERNS = [/namaste/, /namaskar/, /\bhello\b/, /\bhi\b/, /\bhay\b/, /salam/];
+
+/**
+ * Yes and no, for accepting an offer like "shall I check the next mandi?".
+ *
+ * Anchored to the whole utterance on purpose: "हाँ" alone is an answer, while
+ * "हाँ, पिंपलगाँव का" is a market query that merely starts politely.
+ */
+const AFFIRM_PATTERNS = [
+  /^ha$/,
+  /^han$/,
+  /^hanji$/,
+  /^ji$/,
+  /^ji han$/,
+  /^thik$/,
+  /^thik hai$/,
+  /^bilkul$/,
+  /^jarur$/,
+  /^hoy$/, // Marathi
+  /^(yes|yeah|ok|okay|sure)$/,
+];
+
+const DENY_PATTERNS = [
+  /^nahin?$/,
+  /^na$/,
+  /^nako$/, // Marathi
+  /^rahane do$/,
+  /^(no|nope)$/,
+];
 
 /**
  * Spoken ordinals, keyed by consonant skeleton.
@@ -228,6 +273,10 @@ export class RuleParser {
     }
 
     // --- conversational intents, checked before price parsing ---
+    // Each of these contains no crop, so a parser that reached price handling
+    // first would answer "which crop?" to a plain "yes".
+    if (matchesAny(latin, AFFIRM_PATTERNS)) return { intent: 'affirm', confidence: 0.9 };
+    if (matchesAny(latin, DENY_PATTERNS)) return { intent: 'deny', confidence: 0.9 };
     // "फिर से बोलिए" contains no crop and must not be read as a price query.
     if (matchesAny(latin, REPEAT_PATTERNS)) return { intent: 'repeat', confidence: 0.9 };
     if (matchesAny(latin, HELP_PATTERNS)) return { intent: 'help', confidence: 0.9 };

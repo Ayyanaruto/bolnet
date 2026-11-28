@@ -61,6 +61,10 @@ export type Intent =
   | 'bye'
   /** A bare "नमस्ते", which opens the conversation rather than confusing it. */
   | 'greeting'
+  /** "हाँ" — accepts an offer, such as checking a nearby mandi. */
+  | 'affirm'
+  /** "नहीं" — declines it. */
+  | 'deny'
   | 'unknown';
 
 /** The parsed reading of one caller utterance. */

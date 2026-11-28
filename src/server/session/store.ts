@@ -26,6 +26,11 @@ export interface Session {
   lastReply?: string;
   /** Open disambiguation menu, if the caller was asked to choose. */
   pendingOptions?: MarketRef[];
+  /**
+   * A nearby mandi we offered to check ("Yeola में देखूँ?"), so that a plain
+   * "हाँ" has something to accept.
+   */
+  pendingNearby?: MarketRef;
   /** The crop the pending menu is about. */
   pendingCommodity?: string;
   createdAt: number;

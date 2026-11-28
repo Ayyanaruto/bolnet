@@ -115,6 +115,27 @@ export class TurnEngine {
           ...(session.lastRecord === undefined ? {} : { record: session.lastRecord }),
         });
 
+      case 'affirm': {
+        // "हाँ" is only meaningful against something we actually offered.
+        const offered = session.pendingNearby;
+        const crop = session.lastCommodity;
+        if (offered === undefined || crop === undefined) {
+          return this.reply(session, {
+            reply: this.answers.notUnderstood(),
+            status: 'not_understood',
+          });
+        }
+        delete session.pendingNearby;
+        return this.quote(session, crop, offered);
+      }
+
+      case 'deny':
+        delete session.pendingNearby;
+        return this.reply(session, {
+          reply: this.answers.askMarket(),
+          status: 'need_market',
+        });
+
       case 'menu_choice':
         return this.resolveChoice(session, understanding.choice ?? 0);
 
@@ -148,9 +169,47 @@ export class TurnEngine {
     const commodity = commodityIn ?? session.lastCommodity;
 
     if (commodity === undefined) {
+      // No crop. What to say depends on how much of the sentence we did
+      // recognise, because each case needs the caller to do something
+      // different next.
+      if (marketWordsIn === undefined) {
+        // Nothing left over at all — they simply have not said a crop yet.
+        return this.reply(session, {
+          reply: this.answers.askCommodity(),
+          status: 'need_commodity',
+        });
+      }
+
+      const whole = this.options.markets.find(marketWordsIn, {
+        preferState: session.lastMarket?.state,
+        preferDistrict: session.lastMarket?.district,
+      });
+      if (whole.best !== null || whole.options.length > 0) {
+        // The leftovers are entirely a mandi name, so the crop is the missing
+        // half and asking for it is exactly right.
+        return this.reply(session, {
+          reply: this.answers.askCommodity(),
+          status: 'need_commodity',
+        });
+      }
+
+      if (this.containsKnownMarket(marketWordsIn)) {
+        // Part of it is a real mandi, so the rest was meant to be the crop.
+        // Blaming the mandi would send them off to re-say the half they got
+        // right ("ड्रैगनफ्रूट का भाव लासलगाँव में").
+        return this.reply(session, {
+          reply: this.answers.commodityNotFound(),
+          status: 'not_found',
+        });
+      }
+
+      // None of it landed, but they did say something. Naming both halves
+      // tells them what to re-say; "समझ नहीं आया" alone leaves them guessing
+      // which part to change. (A genuinely empty parse never reaches here —
+      // that is handled as 'unknown' before any price handling.)
       return this.reply(session, {
-        reply: this.answers.askCommodity(),
-        status: 'need_commodity',
+        reply: this.answers.cropOrMarketNotFound(),
+        status: 'not_found',
       });
     }
 
@@ -201,6 +260,21 @@ export class TurnEngine {
     }
 
     return this.quote(session, commodity, match.best);
+  }
+
+  /**
+   * Whether any single word in the phrase resolves to a market.
+   *
+   * Used only to word a failure accurately: "ड्रैगनफ्रूट का भाव लासलगाँव में"
+   * names a real mandi, so the unknown part is the crop.
+   */
+  private containsKnownMarket(words: string): boolean {
+    for (const word of words.split(/\s+/)) {
+      if (word.trim() === '') continue;
+      const found = this.options.markets.find(word);
+      if (found.best !== null || found.options.length > 0) return true;
+    }
+    return false;
   }
 
   /** Applies a menu choice, by digit or spoken ordinal. */
@@ -268,6 +342,11 @@ export class TurnEngine {
       session.lastCommodity = commodity;
       session.lastMarket = market;
 
+      // Park the offer so a plain "हाँ" has something to accept. Without this
+      // the caller answers "yes" and it is parsed as a mandi name.
+      if (nearby === undefined) delete session.pendingNearby;
+      else session.pendingNearby = nearby;
+
       return this.reply(session, {
         reply:
           nearby === undefined
@@ -303,6 +382,7 @@ export class TurnEngine {
     session.lastCommodity = commodity;
     session.lastMarket = market;
     session.lastRecord = record;
+    delete session.pendingNearby;
 
     this.step(session.id, 'answered', 'जवाब तैयार');
 

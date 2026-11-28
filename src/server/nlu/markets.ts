@@ -119,6 +119,17 @@ const DECISIVE_MARGIN = 0.12;
 /** Most options a caller can hold in their head, and the keypad menu's limit. */
 const MAX_OPTIONS = 3;
 
+/**
+ * Shortest query that may be matched *fuzzily*.
+ *
+ * A very short word is close to everything. Before this guard, the Hindi for
+ * "yes" — "हाँ", three letters romanised — matched Chandrapur, Kalahandi and
+ * Aranthangi, so answering a question with "yes" offered a menu of unrelated
+ * mandis in three states. Exact tiers are unaffected, so genuinely short
+ * names still resolve.
+ */
+const MIN_FUZZY_LENGTH = 4;
+
 const FUSE_OPTIONS: IFuseOptions<IndexedMarket> = {
   includeScore: true,
   keys: [
@@ -247,6 +258,11 @@ export class MarketIndex {
       const allHits = dedupeByMarket([...exactHits, ...(tier.any.get(tier.key) ?? [])]);
       const resolved = pick(allHits, dedupeByMarket(exactHits), context);
       if (resolved !== null) return resolved;
+    }
+
+    // Below the length floor, an exact match is the only safe answer.
+    if (latin.replace(/\s/g, '').length < MIN_FUZZY_LENGTH) {
+      return this.districtFallback(latin, bones);
     }
 
     const hits = this.fuse.search(latin, { limit: 5 });
