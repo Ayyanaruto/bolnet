@@ -42,11 +42,17 @@ COPY --from=prod-deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY data ./data
 
-# The SQLite file lives here, backed by a named volume. It must be writable by
-# the unprivileged user the process actually runs as.
+# The SQLite file lives here, backed by a volume.
 RUN mkdir -p /app/var && chown -R node:node /app/var
 
-USER node
+# Privileges are dropped by the entrypoint rather than with `USER node` here.
+# A volume mounted at /app/var arrives owned by root and shadows the chown
+# above, so the directory has to be fixed at start-up — before dropping to the
+# unprivileged user that the app actually runs as.
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
+
 EXPOSE 3000
 
 # Readiness, not liveness: compose should not consider this healthy until it
