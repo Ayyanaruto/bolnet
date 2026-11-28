@@ -19,6 +19,11 @@ import { Refresher } from './sources/refresher.js';
 import { loadSeedIfEmpty, type SeedLoadResult } from './sources/seed.js';
 import { PriceService } from './core/priceService.js';
 import { CommodityDictionary, loadCommodityDictionary } from './nlu/commodities.js';
+import { MarketIndex } from './nlu/markets.js';
+import { RuleParser } from './nlu/parser.js';
+import { MemorySessionStore, type SessionStore } from './session/store.js';
+import { TurnEngine } from './engine/turnEngine.js';
+import { EventHub } from './events.js';
 
 /** How many crops the refresher keeps warm, from the dictionary's order. */
 const REFRESH_TOP_CROPS = 30;
@@ -27,6 +32,11 @@ export interface DataLayer {
   store: PriceStore;
   service: PriceService;
   dictionary: CommodityDictionary;
+  markets: MarketIndex;
+  parser: RuleParser;
+  sessions: SessionStore;
+  engine: TurnEngine;
+  events: EventHub;
   refresher: Refresher | null;
   breaker: CircuitBreaker;
   seedResult: SeedLoadResult;
@@ -81,6 +91,24 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     refreshIntervalMin: config.REFRESH_INTERVAL_MIN,
   });
 
+  // Built from the store, so markets that first appear in a live refresh
+  // become matchable without a code change.
+  const markets = new MarketIndex(store.listMarkets());
+  const parser = new RuleParser(dictionary);
+  const sessions = new MemorySessionStore();
+  const events = new EventHub();
+
+  const engine = new TurnEngine({
+    service,
+    store,
+    dictionary,
+    markets,
+    parser,
+    sessions,
+    logger,
+    onStep: (sessionId, step) => events.publish(sessionId, step),
+  });
+
   let refresher: Refresher | null = null;
   if (live !== undefined) {
     refresher = new Refresher({
@@ -93,7 +121,12 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
         .filter((s) => s !== ''),
       intervalMin: config.REFRESH_INTERVAL_MIN,
       breaker,
-      onCycleComplete: () => service.invalidateHotCache(),
+      onCycleComplete: () => {
+        service.invalidateHotCache();
+        // New markets may have appeared, so the index is rebuilt rather than
+        // left describing yesterday's list.
+        markets.rebuild(store.listMarkets());
+      },
     });
 
     if (options.startRefresher !== false) refresher.start();
@@ -128,6 +161,14 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     detail: `${dictionary.entries.length} crops, ${dictionary.size} synonyms`,
   }));
 
+  readiness.register('market-index', () => ({
+    name: 'market-index',
+    // A caller cannot be understood without this, so an empty index is not
+    // ready even though the process is healthy.
+    ok: markets.size > 0,
+    detail: `${markets.size} markets`,
+  }));
+
   const getCapabilities = (): Capabilities => {
     const stats = store.stats();
     return {
@@ -155,6 +196,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
       seed: seedResult.status,
       liveSource: live !== undefined,
       crops: dictionary.entries.length,
+      marketIndex: markets.size,
     },
     'data layer ready',
   );
@@ -163,6 +205,11 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     store,
     service,
     dictionary,
+    markets,
+    parser,
+    sessions,
+    engine,
+    events,
     refresher,
     breaker,
     seedResult,

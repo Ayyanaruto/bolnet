@@ -59,6 +59,8 @@ export type Intent =
   | 'repeat'
   | 'help'
   | 'bye'
+  /** A bare "नमस्ते", which opens the conversation rather than confusing it. */
+  | 'greeting'
   | 'unknown';
 
 /** The parsed reading of one caller utterance. */

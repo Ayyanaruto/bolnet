@@ -24,7 +24,7 @@
 import Fuse, { type IFuseOptions } from 'fuse.js';
 import type { MarketRef } from '../../shared/types.js';
 import { matchForms } from './transliterate.js';
-import { clean } from '../normalize.js';
+import { clean, matchKey } from '../normalize.js';
 
 interface IndexedMarket extends MarketRef {
   /** Romanised forms: the full name first, then each bracketed component. */
@@ -38,6 +38,70 @@ export interface MatchResult {
   best: MarketRef | null;
   /** Up to 3 candidates, when no single market is clearly ahead. */
   options: MarketRef[];
+}
+
+/** Where the conversation already is, used to break ties the way a person would. */
+export interface MatchContext {
+  /** State of the mandi last discussed. */
+  preferState?: string | undefined;
+  /** District of the mandi last discussed. */
+  preferDistrict?: string | undefined;
+}
+
+/**
+ * Chooses between candidates that all answer to the name the caller said.
+ *
+ * The rule that matters: **ambiguity across districts must be surfaced.**
+ * Several yards inside one district ("APMC Pune", "Pune(Moshi)",
+ * "Pune(Pimpri)") can be settled by preferring the market whose entire name
+ * was spoken. But two mandis in different districts — or different states —
+ * are different places, and picking one silently risks quoting a price from
+ * 800km away as though it were the next village.
+ *
+ * Returns null when this tier cannot decide, so the caller tries the next one.
+ */
+function pick(
+  candidates: readonly MarketRef[],
+  exactNameMatches: readonly MarketRef[],
+  context: MatchContext,
+): MatchResult | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return { best: candidates[0] as MarketRef, options: [] };
+
+  // The conversation's own state is strong evidence: a caller discussing
+  // Nashik who names a mandi means the one near them.
+  let narrowed = candidates;
+  if (context.preferState !== undefined) {
+    const sameState = candidates.filter((c) => sameText(c.state, context.preferState));
+    if (sameState.length > 0) narrowed = sameState;
+  }
+  if (narrowed.length > 1 && context.preferDistrict !== undefined) {
+    const sameDistrict = narrowed.filter((c) => sameText(c.district, context.preferDistrict));
+    if (sameDistrict.length > 0) narrowed = sameDistrict;
+  }
+
+  if (narrowed.length === 1) return { best: narrowed[0] as MarketRef, options: [] };
+
+  // All in one district: prefer the market whose whole name was said, so
+  // "पुणे" gives APMC Pune rather than a menu of the three Pune yards.
+  const oneDistrict = narrowed.every(
+    (c) => sameText(c.district, narrowed[0]?.district) && sameText(c.state, narrowed[0]?.state),
+  );
+  if (oneDistrict) {
+    const exact = exactNameMatches.find((e) =>
+      narrowed.some((n) => sameText(n.market, e.market) && sameText(n.district, e.district)),
+    );
+    if (exact !== undefined) return { best: exact, options: [] };
+  }
+
+  if (narrowed.length <= MAX_OPTIONS) return { best: null, options: [...narrowed] };
+
+  // Too many to read out; let ranking try to separate them.
+  return null;
+}
+
+function sameText(a: string | undefined, b: string | undefined): boolean {
+  return (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
 }
 
 /**
@@ -154,34 +218,35 @@ export class MarketIndex {
    *
    * Returns either one confident market or a short menu — never a silent guess
    * between two similarly-named villages.
+   *
+   * `context` carries the conversation's current state and district. A caller
+   * who has been discussing Nashik and then says "दिंडोरी" means the Nashik
+   * one, not the identically-named mandi in Madhya Pradesh.
    */
-  find(spoken: string): MatchResult {
+  find(spoken: string, context: MatchContext = {}): MatchResult {
     const words = clean(spoken);
     if (words === '') return { best: null, options: [] };
 
     const { latin, skeleton: bones } = matchForms(words);
     if (latin === '') return { best: null, options: [] };
 
-    // Exact tiers, strongest first. Each is an exact comparison of *something*
-    // — the full name, then its consonant skeleton, then any variant — so all
-    // of them outrank fuzzy search.
-    const tiers = [
-      { table: this.fullLatin, key: latin },
-      { table: this.fullSkeleton, key: bones },
-      { table: this.anyLatin, key: latin },
-      { table: this.anySkeleton, key: bones },
+    // Two exact tiers, strongest first: the spelling, then the consonant
+    // frame. Each gathers candidates from full names *and* bracketed parts
+    // together, because a name can be one market's whole name and another's
+    // first word — "Dindori APMC" in MP and "Dindori(Vani)" in Nashik both
+    // answer to "Dindori", and considering only the former hides a real choice.
+    const tiers: Array<{ exact: Map<string, MarketRef[]>; any: Map<string, MarketRef[]>; key: string }> = [
+      { exact: this.fullLatin, any: this.anyLatin, key: latin },
+      { exact: this.fullSkeleton, any: this.anySkeleton, key: bones },
     ];
 
     for (const tier of tiers) {
       if (tier.key === '') continue;
 
-      const hits = dedupeByMarket(tier.table.get(tier.key) ?? []);
-      if (hits.length > 1 && hits.length <= MAX_OPTIONS) {
-        // Several real places answer to this name; ask which one.
-        return { best: null, options: hits };
-      }
-      if (hits.length === 1) return { best: hits[0] as MarketRef, options: [] };
-      // 0 hits, or too many to read out: try the next tier.
+      const exactHits = tier.exact.get(tier.key) ?? [];
+      const allHits = dedupeByMarket([...exactHits, ...(tier.any.get(tier.key) ?? [])]);
+      const resolved = pick(allHits, dedupeByMarket(exactHits), context);
+      if (resolved !== null) return resolved;
     }
 
     const hits = this.fuse.search(latin, { limit: 5 });
@@ -257,7 +322,9 @@ function dedupeByMarket(markets: readonly MarketRef[]): MarketRef[] {
   const seen = new Set<string>();
   const out: MarketRef[] = [];
   for (const m of markets) {
-    const key = `${m.market}|${m.district}|${m.state}`.toLowerCase();
+    // Normalised, not merely lowercased: upstream sends 'APMC Pune',
+    // 'apmc pune' and 'APMC  Pune ' for the same place.
+    const key = [matchKey(m.market), matchKey(m.district), matchKey(m.state)].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(m);

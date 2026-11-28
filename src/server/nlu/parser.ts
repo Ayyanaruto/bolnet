@@ -1,0 +1,370 @@
+/**
+ * The rule-based parser.
+ *
+ * This is the no-key path, and it must be good enough to carry the whole
+ * product on its own — the OpenAI parser in Phase 6 is an upgrade, never a
+ * requirement. So this aims to be unglamorous and predictable rather than
+ * clever: find the crop in the dictionary, treat what is left as the mandi,
+ * and say "I didn't understand" rather than inventing a reading.
+ *
+ * It accepts Hindi, Marathi and Hinglish, in Devanagari or Latin, because a
+ * caller in Nashik may say "कांदा", "pyaz" or "onion" in the same sentence as
+ * an English mandi name.
+ */
+
+import type { Intent, Understanding } from '../../shared/types.js';
+import type { CommodityDictionary } from './commodities.js';
+import { clean } from '../normalize.js';
+import { matchForms, skeleton, toLatin } from './transliterate.js';
+
+/**
+ * Words that carry no content for us: question scaffolding, postpositions,
+ * and the word "mandi" itself. Removing them leaves the mandi name behind.
+ *
+ * Held in transliterated Latin form so one list covers both scripts.
+ */
+const STOPWORDS = new Set([
+  // question and verb scaffolding
+  'kya',
+  'kiya',
+  'hai',
+  'he',
+  'h',
+  'tha',
+  'batao',
+  'bataiye',
+  'bataye',
+  'bolo',
+  'boliye',
+  'bol',
+  'kitna',
+  'kitne',
+  'kitni',
+  'chahiye',
+  'chahie',
+  'janana',
+  'janna',
+  'dekho',
+  'dekhiye',
+  'please',
+  'pls',
+  'yar',
+  'ji',
+  'to',
+  'aur',
+  'ani', // Marathi "and"
+  'mala', // Marathi "to me"
+  'sang', // Marathi "tell"
+  'sanga',
+  'kay', // Marathi "what"
+  'ahe', // Marathi "is"
+  'kiti', // Marathi "how much"
+  // the thing being asked about
+  'bhav',
+  'bhaav',
+  'bhau',
+  'rate',
+  'price',
+  'daam',
+  'dam',
+  'kimat',
+  'kimmat',
+  'rupye',
+  'rupaye',
+  'rupees',
+  'quintal',
+  'kintal',
+  'kilo',
+  'kg',
+  // place scaffolding
+  'mandi',
+  'mande',
+  'market',
+  'bajar',
+  'bajaar',
+  'apmc',
+  'me',
+  'mein',
+  'men',
+  'ka',
+  'ki',
+  'ke',
+  'se',
+  'par',
+  'madhye', // Marathi "in"
+  'cha', // Marathi possessive
+  'chi',
+  'che',
+  'today',
+  'aaj',
+  'aj',
+  'kal',
+  'abhi',
+  'ab',
+  // Greetings. Stripped here so "नमस्ते" leaves nothing behind and is read as
+  // a greeting, while "नमस्ते, लासलगाँव में प्याज़" still reads as a query.
+  'namaste',
+  'namaskar',
+  'hello',
+  'hi',
+  'hay',
+  'salam',
+]);
+
+/** Phrases that mean "say that again". */
+const REPEAT_PATTERNS = [
+  /phir\s*se/,
+  /dobara/,
+  /dubara/,
+  /punha/, // Marathi
+  /repeat/,
+  /again/,
+  /samajh\s*nahi\s*aya/,
+];
+
+/** Phrases that mean "I'm done". */
+const BYE_PATTERNS = [
+  /\bbas\b/,
+  /\bbye\b/,
+  /dhanyavad/,
+  /dhanyawad/,
+  /shukriya/,
+  /thank/,
+  /alvida/,
+  /band\s*kar/,
+  /nahi\s*chahiye/,
+];
+
+/** Phrases asking what this service can do. */
+const HELP_PATTERNS = [
+  /\bmadad\b/,
+  /\bmadat\b/,
+  /\bhelp\b/,
+  /kaise\s*kam/,
+  // Loose on the verb stem: transliteration yields "sakate", not "sakt".
+  /kya\s*kar\s*sak/,
+];
+
+/** Greetings, which get the opening line rather than a shrug. */
+const GREETING_PATTERNS = [/namaste/, /namaskar/, /\bhello\b/, /\bhi\b/, /\bhay\b/, /salam/];
+
+/**
+ * Spoken ordinals, keyed by consonant skeleton.
+ *
+ * Keyed this way because the transliterator writes the inherent vowel, so
+ * "पहला" arrives as "pahala" rather than "pahla" — and listing every vowel
+ * variant of every ordinal by hand is exactly the kind of list that is always
+ * missing the one a caller just said. The skeleton covers them all.
+ */
+const ORDINAL_SKELETONS: Record<string, number> = {
+  phl: 1, // pahla, pahala, pehla, pehali, pahila
+  dsr: 2, // dusra, dusara, dusri
+  tsr: 3, // tisra, tisara, tisri
+};
+
+/** Spoken ordinals for picking from the disambiguation menu. */
+const ORDINALS: Record<string, number> = {
+  pahla: 1,
+  pahli: 1,
+  pehla: 1,
+  pehli: 1,
+  pahila: 1, // Marathi
+  ek: 1,
+  first: 1,
+  one: 1,
+  dusra: 2,
+  dusri: 2,
+  dusara: 2,
+  do: 2,
+  second: 2,
+  two: 2,
+  tisra: 3,
+  tisri: 3,
+  tisara: 3,
+  tin: 3,
+  teen: 3,
+  third: 3,
+  three: 3,
+};
+
+/**
+ * Words that signal the caller is switching mandi while keeping the crop —
+ * "और पिंपलगाँव का?". Used only to raise confidence; the absence of a crop is
+ * what actually identifies a follow-up.
+ */
+const FOLLOWUP_HINTS = [/^aur\b/, /^ani\b/, /^and\b/, /\bwaha\b/, /\bvaha\b/];
+
+export interface ParserContext {
+  /** Whether a disambiguation menu is currently open, so digits mean a choice. */
+  awaitingChoice?: boolean;
+  /** The crop already under discussion, which makes a bare mandi a follow-up. */
+  lastCommodity?: string | undefined;
+}
+
+export class RuleParser {
+  constructor(private readonly dictionary: CommodityDictionary) {}
+
+  /**
+   * Reads one utterance.
+   *
+   * Never throws and never guesses a crop it cannot find in the dictionary:
+   * an unknown crop produces an honest "not recognised" line, which is far
+   * better than a price for something the caller did not ask about.
+   */
+  parse(text: string, context: ParserContext = {}): Understanding {
+    const original = clean(text);
+    if (original === '') {
+      return { intent: 'unknown', confidence: 0 };
+    }
+
+    // One Latin form drives every rule below, so each pattern is written once
+    // rather than once per script.
+    const latin = matchForms(original).latin;
+
+    // --- a menu choice, when one is open ---
+    const choice = this.readChoice(original, latin);
+    if (choice !== null && context.awaitingChoice === true) {
+      return { intent: 'menu_choice', choice, confidence: 0.95 };
+    }
+
+    // --- conversational intents, checked before price parsing ---
+    // "फिर से बोलिए" contains no crop and must not be read as a price query.
+    if (matchesAny(latin, REPEAT_PATTERNS)) return { intent: 'repeat', confidence: 0.9 };
+    if (matchesAny(latin, HELP_PATTERNS)) return { intent: 'help', confidence: 0.9 };
+    if (matchesAny(latin, BYE_PATTERNS)) return { intent: 'bye', confidence: 0.9 };
+
+    const commodity = this.findCommodity(original, latin);
+    const marketWords = this.findMarketWords(original, commodity);
+
+    // A greeting on its own opens the conversation. A greeting that also names
+    // a crop is a price query that happens to be polite.
+    if (commodity === null && marketWords === null && matchesAny(latin, GREETING_PATTERNS)) {
+      return { intent: 'greeting', confidence: 0.9 };
+    }
+
+    if (commodity === null && marketWords === null) {
+      return { intent: 'unknown', confidence: 0 };
+    }
+
+    // --- a bare mandi, with a crop already under discussion ---
+    // "पिंपलगाँव का?" after asking about onion means onion at Pimpalgaon.
+    if (commodity === null && marketWords !== null && context.lastCommodity !== undefined) {
+      return {
+        intent: 'followup_market',
+        market: marketWords,
+        confidence: matchesAny(latin, FOLLOWUP_HINTS) ? 0.9 : 0.75,
+      };
+    }
+
+    const intent: Intent = 'price_query';
+    return {
+      intent,
+      ...(commodity === null ? {} : { commodity }),
+      ...(marketWords === null ? {} : { market: marketWords }),
+      // Both parts present is a complete question; one part leaves a follow-up
+      // question to ask, which is still a useful reading.
+      confidence: commodity !== null && marketWords !== null ? 0.9 : 0.6,
+    };
+  }
+
+  /**
+   * Whether this utterance named a crop the dictionary knows.
+   *
+   * The engine needs this to describe a failure accurately: if no crop was
+   * recognised here, unmatched words might be an unknown crop rather than an
+   * unknown mandi, and saying "that mandi was not found" would be a guess.
+   */
+  namedKnownCommodity(text: string): boolean {
+    const original = clean(text);
+    if (original === '') return false;
+    return this.findCommodity(original, matchForms(original).latin) !== null;
+  }
+
+  /** A keypad digit or a spoken ordinal, 1 to 3. */
+  private readChoice(original: string, latin: string): number | null {
+    // A bare digit, in either script — toLatin maps Devanagari digits.
+    const digits = toLatin(original).trim();
+    if (/^[1-9]$/.test(digits)) return Number(digits);
+
+    const words = latin.split(' ');
+    // Only treat a lone ordinal as a choice; "दो किलो" is not menu option 2.
+    if (words.length === 1) {
+      const word = words[0] as string;
+      const ordinal = ORDINALS[word] ?? ORDINAL_SKELETONS[skeleton(word)];
+      if (ordinal !== undefined) return ordinal;
+    }
+
+    // An ordinal inside a longer phrase ("दूसरा वाला"), matched on skeleton so
+    // vowel variation does not matter.
+    for (const word of words) {
+      const bones = skeleton(word);
+      const ordinal = ORDINAL_SKELETONS[bones];
+      if (ordinal !== undefined) return ordinal;
+    }
+
+    return null;
+  }
+
+  /**
+   * Finds the crop by scanning word windows against the dictionary.
+   *
+   * Longer phrases are tried first so "हरी मिर्च" resolves to Green Chilli
+   * rather than matching "मिर्च" alone and landing on dry chillies.
+   */
+  private findCommodity(original: string, latin: string): string | null {
+    for (const source of [original, latin]) {
+      const words = source.split(/\s+/).filter((w) => w !== '');
+
+      for (let size = Math.min(3, words.length); size >= 1; size -= 1) {
+        for (let start = 0; start + size <= words.length; start += 1) {
+          const phrase = words.slice(start, start + size).join(' ');
+          const found = this.dictionary.canonicalName(phrase);
+          if (found !== null) return found;
+        }
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Whatever is left once the crop and the scaffolding are removed.
+   *
+   * Returned as raw words rather than a resolved market, because resolving is
+   * the index's job and it needs the caller's own spelling to work with.
+   */
+  private findMarketWords(original: string, commodity: string | null): string | null {
+    const commodityTerms = new Set<string>();
+    if (commodity !== null) {
+      const entry = this.dictionary.lookup(commodity);
+      if (entry !== null) {
+        for (const term of [entry.canonical, entry.hi, ...entry.synonyms]) {
+          // Index by transliterated word so either script is removed.
+          for (const word of matchForms(term).latin.split(' ')) {
+            if (word !== '') commodityTerms.add(word);
+          }
+        }
+      }
+    }
+
+    const kept: string[] = [];
+    for (const word of original.split(/\s+/)) {
+      const trimmed = clean(word);
+      if (trimmed === '') continue;
+
+      const asLatin = matchForms(trimmed).latin;
+      if (asLatin === '') continue;
+      if (STOPWORDS.has(asLatin)) continue;
+      if (commodityTerms.has(asLatin)) continue;
+      // A bare number is a quantity or a menu choice, never a mandi.
+      if (/^\d+$/.test(asLatin)) continue;
+
+      kept.push(trimmed);
+    }
+
+    return kept.length === 0 ? null : kept.join(' ');
+  }
+}
+
+function matchesAny(text: string, patterns: readonly RegExp[]): boolean {
+  return patterns.some((p) => p.test(text));
+}

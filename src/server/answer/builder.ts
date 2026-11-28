@@ -1,0 +1,260 @@
+/**
+ * The Hindi answer builder.
+ *
+ * Everything the caller hears is produced here, and both channels use it, so
+ * the phone and the web say the same words for the same query.
+ *
+ * Lines are written in Devanagari rather than romanised Hindi because speech
+ * synthesis reads Devanagari far better — "भाव" is pronounced correctly, while
+ * "bhaav" comes out as English. Captions show the same text.
+ *
+ * The rule that shapes this whole file: **never imply a price is newer than it
+ * is.** Every answer states the market's own arrival date, in words the caller
+ * can act on. A farmer who hears today's wording over last Tuesday's number
+ * may sell a crop on it.
+ */
+
+import type { PriceRecord } from '../../shared/types.js';
+import type { CommodityDictionary } from '../nlu/commodities.js';
+
+/** Hindi month names, for dates older than yesterday. */
+const MONTHS_HI = [
+  'जनवरी',
+  'फ़रवरी',
+  'मार्च',
+  'अप्रैल',
+  'मई',
+  'जून',
+  'जुलाई',
+  'अगस्त',
+  'सितंबर',
+  'अक्तूबर',
+  'नवंबर',
+  'दिसंबर',
+];
+
+/** Beyond this, a price is announced as unavailable rather than as a price. */
+export const STALE_AFTER_DAYS = 7;
+
+/** Prices are per quintal; a quintal is 100kg. */
+const KG_PER_QUINTAL = 100;
+
+export interface AnswerContext {
+  /** Today, injectable so date wording is testable. */
+  today?: Date;
+  dictionary: CommodityDictionary;
+}
+
+/**
+ * Formats a number the way an Indian reader expects: ₹1,850, not ₹1.850 or
+ * ₹1850.
+ */
+export function formatRupees(value: number): string {
+  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(
+    Math.round(value),
+  );
+}
+
+/** Whole days between two dates, ignoring clock time. */
+export function daysBetween(fromIso: string, to: Date): number {
+  const from = Date.parse(`${fromIso}T00:00:00Z`);
+  if (Number.isNaN(from)) return Number.NaN;
+  const toUtc = Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate());
+  return Math.round((toUtc - from) / 86_400_000);
+}
+
+/**
+ * Says a date the way a person would.
+ *
+ * "आज" and "कल" only for today and yesterday; anything older gets an explicit
+ * date, because "कल" also means tomorrow in Hindi and vaguer words like
+ * "परसों" are ambiguous in exactly the way a price must not be.
+ */
+export function describeDate(isoDate: string, today: Date): string {
+  const age = daysBetween(isoDate, today);
+  if (age === 0) return 'आज';
+  if (age === 1) return 'कल';
+
+  const [year, month, day] = isoDate.split('-');
+  const monthName = MONTHS_HI[Number(month) - 1] ?? month;
+  const base = `${Number(day)} ${monthName}`;
+  // Include the year only when it is not the current one, so the common case
+  // stays short to listen to.
+  return Number(year) === today.getUTCFullYear() ? base : `${base} ${year}`;
+}
+
+/** The crop's Devanagari name, falling back to the canonical English. */
+function cropName(canonical: string, dictionary: CommodityDictionary): string {
+  return dictionary.hindiLabel(canonical) ?? canonical;
+}
+
+/**
+ * Market names stay in their official spelling.
+ *
+ * Transliterating "Lasalgaon" into Devanagari for playback was considered and
+ * rejected: a wrong guess at a village's spelling is more jarring to a local
+ * than the Latin name, and Hindi TTS reads Latin place names acceptably.
+ */
+function marketName(record: Pick<PriceRecord, 'market'>): string {
+  // Sub-yard qualifiers are dropped when speaking: a caller who asked for
+  // Lasalgaon should hear "Lasalgaon", not "Lasalgaon(Vinchur)". The APMC
+  // token goes too — it is on roughly half the records, carries no meaning
+  // for the caller, and makes a spoken sentence clumsier.
+  const base = record.market.split('(')[0] ?? record.market;
+  const spoken = base.replace(/\bAPMC\b/gi, '').replace(/\s+/g, ' ').trim();
+  return spoken === '' ? base.trim() : spoken;
+}
+
+export class AnswerBuilder {
+  private readonly dictionary: CommodityDictionary;
+  private readonly today: Date;
+
+  constructor(context: AnswerContext) {
+    this.dictionary = context.dictionary;
+    this.today = context.today ?? new Date();
+  }
+
+  /** The opening line. */
+  greeting(): string {
+    return 'नमस्ते, मैं बोलनेट हूँ। किस फसल का भाव जानना है, और किस मंडी का?';
+  }
+
+  help(): string {
+    return 'आप किसी भी मंडी में किसी फसल का सरकारी भाव पूछ सकते हैं। जैसे — लासलगाँव में प्याज़ का भाव क्या है?';
+  }
+
+  goodbye(): string {
+    return 'धन्यवाद। फिर भाव जानने के लिए दोबारा कॉल कीजिए।';
+  }
+
+  /** Spoken while a lookup is in flight. */
+  looking(commodity: string, market: string): string {
+    return `${market} मंडी, ${cropName(commodity, this.dictionary)}। एक पल, सरकारी मंडी का डेटा देख रहा हूँ...`;
+  }
+
+  /** Filler when a lookup runs long, so the line is never silent. */
+  stillLooking(): string {
+    return 'बस एक पल...';
+  }
+
+  askCommodity(): string {
+    return 'किस फसल का भाव चाहिए?';
+  }
+
+  askMarket(): string {
+    return 'किस मंडी का? मंडी का नाम बोलिए।';
+  }
+
+  notUnderstood(): string {
+    return 'माफ़ कीजिए, समझ नहीं आया। दोबारा बोलिए या लिखिए।';
+  }
+
+  commodityNotFound(): string {
+    return 'यह फसल नहीं मिली। फसल का नाम दोबारा बोलिए।';
+  }
+
+  marketNotFound(): string {
+    return 'यह मंडी नहीं मिली। पास की कोई मंडी बोलिए।';
+  }
+
+  /**
+   * Used when the unmatched words could be either a crop or a mandi.
+   *
+   * Asserting "that mandi was not found" for "ड्रैगनफ्रूट का भाव" is a guess,
+   * and it sends the caller off to rename the wrong half of their question.
+   */
+  cropOrMarketNotFound(): string {
+    return 'यह फसल या मंडी नहीं मिली। फसल और मंडी का नाम दोबारा बोलिए।';
+  }
+
+  /**
+   * The numbered menu for an ambiguous mandi.
+   *
+   * Phrased so it works on a keypad phone and by voice, because the phone
+   * channel cannot rely on DTMF.
+   */
+  chooseMarket(options: readonly { market: string; district: string }[]): string {
+    const spoken = options.slice(0, 3).map((option, index) => {
+      const name = marketName(option);
+      return `${name} के लिए ${index + 1} दबाइए`;
+    });
+    return `कई मंडियाँ मिलीं। ${spoken.join(', ')}। या मंडी का नाम बोलिए।`;
+  }
+
+  /**
+   * No price for this crop at this mandi, but a neighbour has one.
+   */
+  noDataHereOfferNearby(commodity: string, nearby: { market: string }): string {
+    const crop = cropName(commodity, this.dictionary);
+    return `इस मंडी में ${crop} का भाव नहीं मिला। ${marketName(nearby)} में देखूँ?`;
+  }
+
+  /** No price for this crop at this mandi, and nowhere nearby either. */
+  noDataAtAll(commodity: string): string {
+    return `इस मंडी में ${cropName(commodity, this.dictionary)} का भाव नहीं मिला। किसी और मंडी का नाम बोलिए।`;
+  }
+
+  /**
+   * The main price answer.
+   *
+   * Says the date first, because that is the part the caller must hear to
+   * judge the number that follows.
+   */
+  price(record: PriceRecord): string {
+    const when = describeDate(record.arrivalDate, this.today);
+    const crop = cropName(record.commodity, this.dictionary);
+    const market = marketName(record);
+    const perKg = Math.round(record.modalPrice / KG_PER_QUINTAL);
+
+    return (
+      `${when} ${market} में ${crop} का भाव ${formatRupees(record.modalPrice)} रुपये क्विंटल था, ` +
+      `यानी लगभग ${formatRupees(perKg)} रुपये किलो। ` +
+      `सबसे कम ${formatRupees(record.minPrice)}, सबसे ज़्यादा ${formatRupees(record.maxPrice)}। ` +
+      `किसी और मंडी का भाव बताऊँ?`
+    );
+  }
+
+  /**
+   * A price older than a week.
+   *
+   * Announced as "no fresh price available" rather than as a price, because a
+   * number that old presented normally would mislead even with its date
+   * attached.
+   */
+  stalePrice(record: PriceRecord): string {
+    const when = describeDate(record.arrivalDate, this.today);
+    return (
+      `इस मंडी का ताज़ा भाव उपलब्ध नहीं है, आख़िरी भाव ${when} का है — ` +
+      `${formatRupees(record.modalPrice)} रुपये क्विंटल।`
+    );
+  }
+
+  /**
+   * A second mandi, compared against the one just quoted.
+   *
+   * Comparing is the main reason a farmer calls twice: the useful fact is the
+   * gap, not the second number on its own.
+   */
+  comparison(record: PriceRecord, previous: PriceRecord): string {
+    const market = marketName(record);
+    const previousMarket = marketName(previous);
+    const difference = Math.round(record.modalPrice - previous.modalPrice);
+    const when = describeDate(record.arrivalDate, this.today);
+
+    if (difference === 0) {
+      return `${when} ${market} में भी ${formatRupees(record.modalPrice)} रुपये क्विंटल, ${previousMarket} के बराबर।`;
+    }
+
+    const direction = difference > 0 ? 'ज़्यादा' : 'कम';
+    return (
+      `${when} ${market} में ${formatRupees(record.modalPrice)} रुपये क्विंटल, ` +
+      `${previousMarket} से ${formatRupees(Math.abs(difference))} रुपये ${direction}।`
+    );
+  }
+
+  /** True when a record is too old to quote as a current price. */
+  isStale(record: PriceRecord): boolean {
+    const age = daysBetween(record.arrivalDate, this.today);
+    return Number.isNaN(age) || age > STALE_AFTER_DAYS;
+  }
+}

@@ -51,6 +51,7 @@ async function main(): Promise<void> {
     logger,
     readiness,
     getCapabilities: data.getCapabilities,
+    conversation: { engine: data.engine, events: data.events },
     // In the built image the server sits at dist/server/, the client at
     // dist/client/ — resolve relative to this file rather than the cwd.
     clientDir: path.resolve(__dirname, '../client'),

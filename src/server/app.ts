@@ -14,6 +14,7 @@ import type { Logger } from 'pino';
 import type { Config } from './config.js';
 import type { Readiness } from './readiness.js';
 import type { Capabilities } from '../shared/types.js';
+import { registerTurnRoutes, type TurnRouteDeps } from './routes/turn.js';
 
 export interface AppDeps {
   config: Config;
@@ -26,6 +27,11 @@ export interface AppDeps {
   getCapabilities: () => Capabilities;
   /** Absolute path to the built client. Static serving is skipped if absent. */
   clientDir?: string;
+  /**
+   * The conversation routes. Optional so Phase 1's health-only app, and tests
+   * that only exercise readiness, can be built without the whole engine.
+   */
+  conversation?: TurnRouteDeps;
 }
 
 /** Capabilities derivable from config alone — the baseline before data exists. */
@@ -79,6 +85,10 @@ export async function buildApp(deps: AppDeps) {
   });
 
   app.get('/api/capabilities', async () => getCapabilities());
+
+  if (deps.conversation !== undefined) {
+    registerTurnRoutes(app, deps.conversation);
+  }
 
   // --- static client ---
   const clientDir = deps.clientDir ?? path.resolve(process.cwd(), 'dist/client');
