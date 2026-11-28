@@ -17,6 +17,12 @@ const MARKETS: MarketRef[] = [
   // Shares a consonant skeleton with Pune once vowels are dropped, which is
   // why the exact-name tiers must run first.
   { market: 'APMC Pavani', district: 'Bhandara', state: 'Maharashtra' },
+  // Theni shares the consonant skeleton `thn` with ठाणे (Thane), 1,200km away,
+  // and Thanesar shares it too. A real caller discussing Maharashtra mandis
+  // asked for Thane and was quoted Theni's onion price as fact.
+  { market: 'Theni(Uzhavar Sandhai )', district: 'Theni', state: 'Tamil Nadu' },
+  { market: 'Thanesar APMC', district: 'Kurukshetra', state: 'Haryana' },
+  { market: 'Kotadwara APMC', district: 'Garhwal (Pauri)', state: 'Uttarakhand' },
 ];
 
 const index = new MarketIndex(MARKETS);
@@ -135,5 +141,72 @@ describe('the index tracks the store', () => {
     const result = dupes.find('पुणे');
     // Offering "Pune, Pune, Pune" as options 1-3 would be worse than one answer.
     expect(result.options.length).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('a wrong mandi is worse than no mandi', () => {
+  /**
+   * From the call transcript of 28 Nov. The caller had just been quoted Khed
+   * and Lasalgaon, then asked for a mandi in Thane district. There is no Thane
+   * in the data at all, but `thane` and `theni` reduce to the same consonant
+   * frame, so the lone skeleton hit was returned as a confident answer and the
+   * agent read out a Tamil Nadu price — then compared it to Khed's.
+   */
+  it('does not cross into another state to satisfy a loose name match', () => {
+    const result = index.find('ठाणे', {
+      preferState: 'Maharashtra',
+      preferDistrict: 'Pune',
+    });
+
+    expect(result.best).toBeNull();
+    expect(result.options).toEqual([]);
+  });
+
+  it('offers an uncorroborated loose match as a question, never as a fact', () => {
+    // With no conversation context there is nothing to corroborate against,
+    // so the caller is asked rather than told.
+    const result = index.find('ठाणे');
+
+    expect(result.best).toBeNull();
+    expect(result.options.map((o) => o.market)).toEqual(['Theni(Uzhavar Sandhai )']);
+  });
+
+  it('does not answer Kota with Kotadwara', () => {
+    expect(index.find('कोटा', { preferState: 'Maharashtra' }).best).toBeNull();
+  });
+
+  /**
+   * The counterweight: transliteration variance must still resolve. Edit
+   * distance cannot tell these apart from the collisions above — indaur/indore
+   * differ more than thane/theni do — so the test pins both directions.
+   */
+  it.each([
+    ['इंदौर', 'Indore APMC'],
+    ['लासलगाँव', 'Lasalgaon(Vinchur)'],
+    ['भुसावळ', 'APMC Bhusaval'],
+  ])('still resolves %s confidently', (spoken, expected) => {
+    expect(index.find(spoken).best?.market).toBe(expected);
+  });
+});
+
+describe('a district named instead of a mandi', () => {
+  /**
+   * "नासिक" romanises to `nasik`; the data spells the district "Nashik" →
+   * `nashik`. Neither the key nor the consonant frame (`nsk` vs `nshk`)
+   * matched, so naming India's best-known onion district returned "not found".
+   */
+  it.each(['नासिक', 'नाशिक'])('offers the mandis inside %s', (spoken) => {
+    const result = index.find(spoken);
+
+    expect(result.options.map((o) => o.market).sort()).toEqual([
+      'APMC Yeola',
+      'Dindori(Vani)',
+      'Lasalgaon(Vinchur)',
+    ]);
+  });
+
+  it('will not offer a district in the wrong state', () => {
+    // `thane` reaches Theni *district* by consonant frame as well.
+    expect(index.find('ठाणे', { preferState: 'Maharashtra' }).options).toEqual([]);
   });
 });

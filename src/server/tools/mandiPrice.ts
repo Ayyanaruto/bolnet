@@ -47,7 +47,9 @@ export type ToolStatus =
   | 'no_data'
   | 'stale'
   /** Answered with the crops a mandi carries rather than one price. */
-  | 'crops_here';
+  | 'crops_here'
+  /** Answered with the mandis that have a crop rather than one price. */
+  | 'markets_here';
 
 /** What the agent sends when a caller asks what a mandi has. */
 export const CropsAtMandiRequest = z.object({
@@ -56,6 +58,15 @@ export const CropsAtMandiRequest = z.object({
 });
 
 export type CropsAtMandiRequest = z.infer<typeof CropsAtMandiRequest>;
+
+/** What the agent sends when a caller asks where a crop is being sold. */
+export const MarketsForCropRequest = z.object({
+  commodity: z.string().min(1).max(100),
+  /** A state or district the caller named, in their own words. Optional. */
+  region: z.string().max(100).optional(),
+});
+
+export type MarketsForCropRequest = z.infer<typeof MarketsForCropRequest>;
 
 export interface MandiPriceResponse {
   status: ToolStatus;
@@ -226,6 +237,58 @@ export class MandiPriceTool {
         crops.map((c) => c.commodity),
       ),
       options: crops.slice(0, 6).map((c) => c.commodity),
+    };
+  }
+
+  /**
+   * Lists the mandis that have a price for a crop, optionally in one region.
+   *
+   * This is the question the agent could not answer at all: asked four times
+   * on one real call ("और कौन-कौन सी मंडी है आपके पास?", "राजस्थान में कौन सी
+   * मंडी है?", "थाने डिस्ट्रिक्ट में दो-तीन बता सकती हैं?"), refused every
+   * time, and twice papered over by the agent inventing a mandi name — which
+   * is how a caller asking about Rajasthan got a lookup against Kota, and a
+   * caller asking about Maharashtra got Nashik, neither of which it had asked
+   * about or had data for.
+   */
+  async marketsForCrop(request: MarketsForCropRequest): Promise<MandiPriceResponse> {
+    const { dictionary, markets, answers, store } = this.deps;
+
+    const commodity = dictionary.canonicalName(request.commodity);
+    if (commodity === null) {
+      return { status: 'not_found', speak: answers.commodityNotFound() };
+    }
+
+    // A region may be either a state or a district, and a caller does not
+    // distinguish. Try the narrower one first.
+    const spoken = request.region ?? '';
+    const district = spoken === '' ? null : markets.findDistrict(spoken);
+    const state = spoken === '' || district !== null ? null : markets.findState(spoken);
+
+    const found = store.marketsWithCommodity(commodity, {
+      ...(state === null ? {} : { state }),
+      ...(district === null ? {} : { district }),
+      limit: 5,
+    });
+
+    const where = district ?? state ?? undefined;
+
+    if (found.length === 0) {
+      return {
+        status: 'no_data',
+        speak: answers.noMarketsForCrop(commodity, where),
+      };
+    }
+
+    this.deps.logger.info(
+      { commodity, region: where ?? null, found: found.length },
+      'markets-for-crop answered',
+    );
+
+    return {
+      status: 'markets_here',
+      speak: answers.marketsForCrop(commodity, found, where),
+      options: found.slice(0, 3).map((m) => spokenName(m)),
     };
   }
 

@@ -35,6 +35,8 @@ export type ResolutionPath =
   | 'live'
   | 'store-fallback'
   | 'live-skipped-budget'
+  /** The live call was still running when the budget ran out. */
+  | 'live-timeout'
   | 'empty';
 
 export interface PriceResult {
@@ -92,6 +94,13 @@ function asDelivered(records: readonly PriceRecord[]): PriceRecord[] {
   }));
 }
 
+/**
+ * Returned instead of rows when the budget expired first. A distinct sentinel
+ * rather than an empty array, because "upstream has nothing today" and "we
+ * stopped waiting" lead to different answers.
+ */
+const TIMED_OUT = Symbol('live-timed-out');
+
 export class PriceService {
   private readonly hot: HotCache<PriceResult>;
   private readonly now: () => number;
@@ -106,6 +115,53 @@ export class PriceService {
   /** True when a live source is configured at all. */
   get liveEnabled(): boolean {
     return this.options.live !== undefined;
+  }
+
+  /**
+   * Runs a live lookup under a hard deadline.
+   *
+   * The budget used to gate only whether a call was *started*: the await that
+   * followed was unbounded, and the upstream client retries three times with
+   * its own 8s per-attempt timeout. A real caller asking for onion in Pune
+   * waited 9s, and another 16.9s, while the agent — which gives up at 8s —
+   * said nothing at all. Dead air is the worst thing a phone line can do, so
+   * the deadline is now enforced here.
+   *
+   * The fetch is deliberately not aborted. It is already in flight and its
+   * result is still worth having: whatever it returns is written to the store
+   * for the next caller. Only *waiting* for it is abandoned.
+   */
+  private async liveWithinBudget(
+    live: PriceSource,
+    q: PriceQuery,
+    remainingMs: number,
+  ): Promise<PriceRecord[] | typeof TIMED_OUT> {
+    const fetchAndStore = async (): Promise<PriceRecord[]> => {
+      const rows = await live.getPrices(q);
+      if (rows.length > 0) this.options.store.upsertMany(rows);
+      return rows;
+    };
+
+    // The refresher passes no budget, and a delay over 2^31-1 ms is clamped by
+    // Node to 1ms — which would time out every background fetch instead of
+    // none of them. An unbounded budget means "wait", so wait.
+    if (!Number.isFinite(remainingMs)) return fetchAndStore();
+
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<typeof TIMED_OUT>((resolve) => {
+      timer = setTimeout(() => resolve(TIMED_OUT), remainingMs);
+    });
+
+    const settled = fetchAndStore();
+    // The race's loser is left running, so an eventual rejection would other-
+    // wise be unhandled and crash the process.
+    settled.catch(() => undefined);
+
+    try {
+      return await Promise.race([settled, deadline]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
   }
 
   /** Drops memoised answers. Called after a refresh writes new prices. */
@@ -152,9 +208,20 @@ export class PriceService {
       }
 
       try {
-        const fresh = await live.getPrices(q);
+        const fresh = await this.liveWithinBudget(live, q, remaining);
+        if (fresh === TIMED_OUT) {
+          // The budget ran out with the call still in flight. The caller is
+          // waiting on a phone line, so answer from the store now and let the
+          // fetch finish in the background — it still warms the store for
+          // whoever asks next.
+          this.options.logger.info(
+            { commodity: q.commodity, market: q.market, budgetMs: budget },
+            'live lookup exceeded the budget — answering from the store',
+          );
+          return this.fallbackToStore(key, q, stored, startedAt, 'live-timeout');
+        }
         if (fresh.length > 0) {
-          this.options.store.upsertMany(fresh);
+          // Already written to the store by liveWithinBudget.
           return this.remember(key, {
             records: fresh,
             freshness: 'live',

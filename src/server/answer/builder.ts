@@ -214,6 +214,37 @@ export class AnswerBuilder {
     return `${marketName({ market })} में अभी ${named} का भाव है।${more} किसका बताऊँ?`;
   }
 
+  /**
+   * Which mandis have this crop, with their prices.
+   *
+   * Answers "कौन कौन सी मंडी है आपके पास?" — asked four times on one real
+   * call and refused every time. Prices are included because a caller
+   * comparing mandis is deciding where to take their load, and hearing the
+   * numbers in one breath is the whole value of asking.
+   */
+  marketsForCrop(
+    commodity: string,
+    found: readonly { market: string; modalPrice: number }[],
+    where?: string,
+  ): string {
+    const crop = cropName(commodity, this.dictionary);
+    const region = where === undefined || where === '' ? '' : `${where} में `;
+
+    const listed = found
+      .slice(0, 3)
+      .map((m) => `${marketName(m)} में ${formatRupees(m.modalPrice)}`)
+      .join(', ');
+
+    return `${region}${crop} का भाव — ${listed} रुपये क्विंटल। किस मंडी के बारे में और बताऊँ?`;
+  }
+
+  /** The crop is real, but no mandi in the region asked about reports it. */
+  noMarketsForCrop(commodity: string, where?: string): string {
+    const crop = cropName(commodity, this.dictionary);
+    const region = where === undefined || where === '' ? 'अभी' : `${where} में अभी`;
+    return `${region} ${crop} का भाव किसी मंडी से नहीं आया है। किसी और फसल या इलाके का नाम बोलिए।`;
+  }
+
   /** The mandi has nothing at all we can speak for. */
   nothingAtThisMarket(market: string): string {
     return `${marketName({ market })} का कोई भाव अभी नहीं मिला। किसी और मंडी का नाम बोलिए।`;

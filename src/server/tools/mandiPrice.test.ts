@@ -403,3 +403,52 @@ describe('request validation', () => {
     await data.shutdown();
   });
 });
+
+/**
+ * "Which mandis do you have?" was asked four times on the call of 28 Nov and
+ * refused four times, because every lookup needed a mandi the caller could
+ * already name. Twice the agent covered the gap by inventing one.
+ */
+describe('status: markets_here — where is this crop being sold', () => {
+  it('names mandis with their prices when no region is given', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'प्याज़' });
+
+    expect(result.status).toBe('markets_here');
+    // Best price first: a caller comparing mandis is choosing where to sell.
+    expect(result.speak).toContain('Khed में 3,600');
+    expect(result.speak).toContain('Lasalgaon में 2,800');
+    expect(result.options?.[0]).toBe('Khed');
+  });
+
+  it('narrows to a district the caller named', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'प्याज़', region: 'नासिक' });
+
+    expect(result.status).toBe('markets_here');
+    expect(result.speak).toContain('Nashik में');
+    expect(result.speak).toContain('Lasalgaon');
+    // Khed and Yawal are in other districts and must not be offered.
+    expect(result.speak).not.toContain('Khed');
+    expect(result.speak).not.toContain('Yawal');
+  });
+
+  it('narrows to a state the caller named', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'प्याज़', region: 'महाराष्ट्र' });
+
+    expect(result.status).toBe('markets_here');
+    expect(result.speak).toContain('Maharashtra में');
+  });
+
+  it('says so plainly when a region has none of that crop', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'टमाटर', region: 'नासिक' });
+
+    expect(result.status).toBe('no_data');
+    // Honest and specific, rather than a mandi it does not have data for.
+    expect(result.speak).toContain('Nashik');
+    expect(result.speak).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it('rejects a crop it does not know rather than guessing a mandi', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'अननस-वननस' });
+    expect(result.status).toBe('not_found');
+  });
+});

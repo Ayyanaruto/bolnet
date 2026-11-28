@@ -64,9 +64,42 @@ function pick(
   candidates: readonly MarketRef[],
   exactNameMatches: readonly MarketRef[],
   context: MatchContext,
+  /**
+   * The romanised query, and whether the tier that produced these candidates
+   * discards information. Together they decide whether a lone candidate is
+   * trustworthy enough to state as fact.
+   */
+  lossy: { query: string } | null = null,
 ): MatchResult | null {
   if (candidates.length === 0) return null;
-  if (candidates.length === 1) return { best: candidates[0] as MarketRef, options: [] };
+
+  // A lone candidate used to be returned unconditionally, which is how a
+  // caller who had been discussing Maharashtra asked for ठाणे (Thane) and was
+  // told Theni's price — a real mandi 1,200km away in Tamil Nadu, quoted as
+  // fact because `thane` and `theni` share the consonant frame `thn`. When the
+  // name only matched loosely, a candidate that contradicts the state the
+  // conversation is in is far more likely to be a collision than a real
+  // answer, so this tier declines and a stricter one gets its turn.
+  let stateCorroborated = false;
+  if (lossy !== null && context.preferState !== undefined) {
+    const inPreferredState = candidates.filter((c) => sameText(c.state, context.preferState));
+    if (inPreferredState.length === 0) return null;
+    stateCorroborated = true;
+    candidates = inPreferredState;
+  }
+
+  if (candidates.length === 1) {
+    const only = candidates[0] as MarketRef;
+    // On a lossy tier a single hit needs corroboration before it is spoken as
+    // the answer: either the conversation's state agrees, or the spelling is
+    // near enough to be the same name said differently (`nasik`/`nashik`) as
+    // opposed to a different place sharing a consonant frame (`thane`/`theni`).
+    // Uncorroborated, it becomes a question instead of a claim.
+    if (lossy === null || stateCorroborated || nameSpelledLike(lossy.query, only)) {
+      return { best: only, options: [] };
+    }
+    return { best: null, options: [only] };
+  }
 
   // The conversation's own state is strong evidence: a caller discussing
   // Nashik who names a mandi means the one near them.
@@ -181,6 +214,9 @@ export class MarketIndex {
   /** District match form → its markets, for a caller who names the district. */
   private byDistrict = new Map<string, MarketRef[]>();
 
+  /** State match form → the state's own spelling, for "राजस्थान में". */
+  private byState = new Map<string, string>();
+
   constructor(markets: readonly MarketRef[] = []) {
     this.fuse = new Fuse<IndexedMarket>([], FUSE_OPTIONS);
     this.rebuild(markets);
@@ -197,6 +233,7 @@ export class MarketIndex {
     this.anyLatin = new Map();
     this.anySkeleton = new Map();
     this.byDistrict = new Map();
+    this.byState = new Map();
 
     this.indexed = markets.map((m) => {
       const variants = nameVariants(m.market);
@@ -213,6 +250,7 @@ export class MarketIndex {
         push(this.anySkeleton, f.skeleton, ref);
       }
       push(this.byDistrict, matchForms(m.district).latin, ref);
+      this.byState.set(matchForms(m.state).latin, m.state);
 
       return {
         ...ref,
@@ -246,9 +284,15 @@ export class MarketIndex {
     // together, because a name can be one market's whole name and another's
     // first word — "Dindori APMC" in MP and "Dindori(Vani)" in Nashik both
     // answer to "Dindori", and considering only the former hides a real choice.
-    const tiers: Array<{ exact: Map<string, MarketRef[]>; any: Map<string, MarketRef[]>; key: string }> = [
-      { exact: this.fullLatin, any: this.anyLatin, key: latin },
-      { exact: this.fullSkeleton, any: this.anySkeleton, key: bones },
+    const tiers: Array<{
+      exact: Map<string, MarketRef[]>;
+      any: Map<string, MarketRef[]>;
+      key: string;
+      /** True when the key discards information, so a hit may be a collision. */
+      lossy: boolean;
+    }> = [
+      { exact: this.fullLatin, any: this.anyLatin, key: latin, lossy: false },
+      { exact: this.fullSkeleton, any: this.anySkeleton, key: bones, lossy: true },
     ];
 
     for (const tier of tiers) {
@@ -256,17 +300,23 @@ export class MarketIndex {
 
       const exactHits = tier.exact.get(tier.key) ?? [];
       const allHits = dedupeByMarket([...exactHits, ...(tier.any.get(tier.key) ?? [])]);
-      const resolved = pick(allHits, dedupeByMarket(exactHits), context);
+
+      const resolved = pick(
+        allHits,
+        dedupeByMarket(exactHits),
+        context,
+        tier.lossy ? { query: latin } : null,
+      );
       if (resolved !== null) return resolved;
     }
 
     // Below the length floor, an exact match is the only safe answer.
     if (latin.replace(/\s/g, '').length < MIN_FUZZY_LENGTH) {
-      return this.districtFallback(latin, bones);
+      return this.districtFallback(latin, bones, context);
     }
 
     const hits = this.fuse.search(latin, { limit: 5 });
-    if (hits.length === 0) return this.districtFallback(latin, bones);
+    if (hits.length === 0) return this.districtFallback(latin, bones, context);
 
     const scored = hits.map((h) => ({
       market: { market: h.item.market, district: h.item.district, state: h.item.state },
@@ -275,17 +325,40 @@ export class MarketIndex {
 
     const top = scored[0];
     if (top === undefined || top.score > SCORE_CEILING) {
-      return this.districtFallback(latin, bones);
+      return this.districtFallback(latin, bones, context);
     }
 
-    const runnerUp = scored[1];
-    if (runnerUp === undefined || runnerUp.score - top.score >= DECISIVE_MARGIN) {
-      return { best: top.market, options: [] };
+    // Fuzzy matching is lossier still: "कोटा" (Kota, Rajasthan) reached
+    // Kotadwara APMC in Uttarakhand this way. Honour the conversation's state.
+    if (
+      context.preferState !== undefined &&
+      !scored.some((s) => sameText(s.market.state, context.preferState))
+    ) {
+      return this.districtFallback(latin, bones, context);
+    }
+    const preferred =
+      context.preferState === undefined
+        ? scored
+        : scored.filter((s) => sameText(s.market.state, context.preferState));
+
+    const top2 = preferred[0] ?? top;
+    const runnerUp = preferred[1];
+    if (runnerUp === undefined || runnerUp.score - top2.score >= DECISIVE_MARGIN) {
+      // Same corroboration rule as the skeleton tier: "ठाणे" reaching
+      // "Thanesar APMC" in Haryana is a guess, not an answer, so it is offered
+      // rather than asserted.
+      if (
+        (context.preferState !== undefined && sameText(top2.market.state, context.preferState)) ||
+        nameSpelledLike(latin, top2.market)
+      ) {
+        return { best: top2.market, options: [] };
+      }
+      return { best: null, options: [top2.market] };
     }
 
     return {
       best: null,
-      options: dedupeByMarket(scored.map((s) => s.market)).slice(0, MAX_OPTIONS),
+      options: dedupeByMarket(preferred.map((s) => s.market)).slice(0, MAX_OPTIONS),
     };
   }
 
@@ -296,17 +369,75 @@ export class MarketIndex {
    * and a farmer naming their district is being perfectly reasonable. Offering
    * what is inside it beats "मंडी नहीं मिली".
    */
-  private districtFallback(latin: string, bones: string): MatchResult {
+  private districtFallback(latin: string, bones: string, context: MatchContext = {}): MatchResult {
     const direct = this.byDistrict.get(latin);
-    const viaBones =
-      direct === undefined && bones !== ''
-        ? [...this.byDistrict.entries()].find(([key]) => skeletonOf(key) === bones)?.[1]
+
+    // "नासिक" romanises to `nasik` while the data spells the district
+    // "Nashik" → `nashik`. Neither the exact key nor the consonant frame
+    // (`nsk` vs `nshk`) matches, so a caller naming one of India's best-known
+    // onion districts was told "मंडी नहीं मिली". Allow a near spelling.
+    const viaSpelling =
+      direct === undefined
+        ? [...this.byDistrict.entries()].find(([key]) => spellingIsClose(latin, key))?.[1]
         : undefined;
 
-    const markets = dedupeByMarket(direct ?? viaBones ?? []);
+    // The consonant-frame path is the loosest match in the whole index — it is
+    // how `thane` reached Theni district in Tamil Nadu — so it must agree with
+    // the spelling too, not merely the frame.
+    const viaBones =
+      direct === undefined && viaSpelling === undefined && bones !== ''
+        ? [...this.byDistrict.entries()].find(
+            ([key]) => skeletonOf(key) === bones && spellingIsClose(latin, key),
+          )?.[1]
+        : undefined;
+
+    let markets = dedupeByMarket(direct ?? viaSpelling ?? viaBones ?? []);
+
+    // A district's mandis are only an answer if they are where the caller is.
+    if (context.preferState !== undefined) {
+      const inState = markets.filter((m) => sameText(m.state, context.preferState));
+      if (inState.length === 0) return { best: null, options: [] };
+      markets = inState;
+    }
+
     if (markets.length === 0) return { best: null, options: [] };
     if (markets.length === 1) return { best: markets[0] as MarketRef, options: [] };
     return { best: null, options: markets.slice(0, MAX_OPTIONS) };
+  }
+
+  /**
+   * Resolves a spoken state name to the spelling the data uses.
+   *
+   * Callers name a region far more often than they name a mandi they cannot
+   * recall — "राजस्थान में टमाटर का भाव" — and until this existed the agent
+   * answered by inventing a plausible mandi, which is how a caller asking
+   * about Rajasthan was quoted a lookup against Kota that never had data.
+   */
+  findState(spoken: string): string | null {
+    const { latin } = matchForms(clean(spoken));
+    if (latin === '') return null;
+
+    const exact = this.byState.get(latin);
+    if (exact !== undefined) return exact;
+
+    for (const [key, name] of this.byState) {
+      if (spellingIsClose(latin, key)) return name;
+    }
+    return null;
+  }
+
+  /** Resolves a spoken district name to the spelling the data uses. */
+  findDistrict(spoken: string): string | null {
+    const { latin } = matchForms(clean(spoken));
+    if (latin === '') return null;
+
+    const direct = this.byDistrict.get(latin);
+    if (direct !== undefined) return direct[0]?.district ?? null;
+
+    for (const [key, markets] of this.byDistrict) {
+      if (spellingIsClose(latin, key)) return markets[0]?.district ?? null;
+    }
+    return null;
   }
 
   /** Every market in the index, for diagnostics. */
@@ -328,6 +459,58 @@ function push(map: Map<string, MarketRef[]>, key: string, value: MarketRef): voi
 
 function skeletonOf(latin: string): string {
   return latin.replace(/[aeiou\s]/g, '');
+}
+
+/**
+ * Whether two romanisations are plausibly the same name spoken differently.
+ *
+ * Edit distance alone cannot decide this, which is worth recording because it
+ * looks like it should. Measured against real pairs from the index:
+ *
+ *   indaur / indore     0.50  — the same city
+ *   kota   / kotadvara  0.56  — two different places
+ *   yevala / yeola      0.33  — the same town
+ *   yevala / yaval      0.33  — two different towns
+ *
+ * The distributions overlap, so no threshold exists. What does separate them
+ * is how Devanagari romanises: a transliteration variant keeps the word's
+ * length and its opening vowel (इंदौर → indaur/indore), while a collision in
+ * the consonant frame changes one or both (ठाणे → thane vs Theni → theni).
+ */
+const MAX_LENGTH_DRIFT = 2;
+
+/** The first vowel, which a romanisation variant preserves. */
+function firstVowel(word: string): string {
+  return /[aeiou]/.exec(word)?.[0] ?? '';
+}
+
+/** True when the query is spelled like any of a market's own name forms. */
+function nameSpelledLike(query: string, market: Pick<MarketRef, 'market'>): boolean {
+  return nameVariants(market.market).some((v) => spellingIsClose(query, matchForms(v).latin));
+}
+
+function spellingIsClose(a: string, b: string): boolean {
+  if (a === '' || b === '') return false;
+  if (a === b) return true;
+  // Three independent signals, all of which a transliteration variant keeps
+  // and a coincidence usually breaks. Each is load-bearing: dropping the
+  // consonant frame let "मध्य प्रदेश" reach Andhra Pradesh and "जलगाँव" reach
+  // Jamnagar; dropping the first vowel let ठाणे reach Theni; dropping the
+  // length let ठाणे reach Thanesar and कोटा reach Kotadwara.
+  if (Math.abs(a.length - b.length) > MAX_LENGTH_DRIFT) return false;
+  if (firstVowel(a) !== firstVowel(b)) return false;
+  return consonantFrame(a) === consonantFrame(b);
+}
+
+/**
+ * The consonant frame, with aspiration and spacing normalised away.
+ *
+ * Romanisations of the same Devanagari disagree about the `h` that marks an
+ * aspirated consonant — नासिक is written both `nasik` and `nashik` — so the
+ * `h` is dropped. Everything else about the frame must agree.
+ */
+function consonantFrame(latin: string): string {
+  return latin.replace(/[aeiouh\s]/g, '');
 }
 
 /**

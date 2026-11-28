@@ -15,6 +15,7 @@ import { z } from 'zod';
 import {
   CropsAtMandiRequest,
   MandiPriceRequest,
+  MarketsForCropRequest,
   type MandiPriceTool,
 } from '../tools/mandiPrice.js';
 import type { Metrics } from '../metrics.js';
@@ -150,6 +151,40 @@ export function registerToolRoutes(app: BolnetApp, deps: ToolRouteDeps): void {
         request.log.error(
           { err: err instanceof Error ? err.message : err },
           'crops-at-mandi tool failed',
+        );
+        return reply.code(500).send({ error: 'lookup_failed' });
+      }
+    },
+  );
+
+  /**
+   * Where a crop is being sold.
+   *
+   * The counterpart to crops-at-mandi: that one starts from a mandi, this one
+   * starts from the crop. A caller who cannot name a mandi — which is most of
+   * them — has no way in without it.
+   */
+  app.post(
+    '/api/tools/markets-for-crop',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (!isAuthorised(request, deps.token)) {
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+
+      const parsed = MarketsForCropRequest.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      try {
+        const result = await deps.tool.marketsForCrop(parsed.data);
+        request.log.info({ status: result.status }, 'markets-for-crop tool call');
+        return reply.send(result);
+      } catch (err) {
+        request.log.error(
+          { err: err instanceof Error ? err.message : err },
+          'markets-for-crop tool failed',
         );
         return reply.code(500).send({ error: 'lookup_failed' });
       }

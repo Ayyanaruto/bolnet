@@ -18,7 +18,8 @@ class FakeLive implements PriceSource {
     private behaviour:
       | { kind: 'records'; records: PriceRecord[] }
       | { kind: 'empty' }
-      | { kind: 'throws'; error: Error },
+      | { kind: 'throws'; error: Error }
+      | { kind: 'slow'; delayMs: number; records: PriceRecord[] },
   ) {}
 
   setBehaviour(next: FakeLive['behaviour']): void {
@@ -34,6 +35,11 @@ class FakeLive implements PriceSource {
         return [];
       case 'throws':
         throw this.behaviour.error;
+      case 'slow': {
+        const { delayMs, records } = this.behaviour;
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        return records;
+      }
     }
   }
 }
@@ -318,6 +324,52 @@ describe('PriceService latency budget', () => {
 
     const result = await service.resolve(ONION, { budgetMs: 3_000 });
     expect(result.path).toBe('live');
+  });
+
+  /**
+   * The defect this pins cost a real caller two silences, of 9s and 16.9s,
+   * on the first question of the call. The budget gated whether a live call
+   * was *started* and then awaited it without limit — and the upstream client
+   * retries three times with its own 8s timeout, so a 3s "budget" could take
+   * 25s. The Sarvam agent gives up at 8s and says nothing at all.
+   */
+  it('stops waiting on a slow live call once the budget runs out', async () => {
+    store.upsertMany([makeRecord({ modalPrice: 2_800, fetchedAt: '2020-01-01T00:00:00.000Z' })]);
+    const live = new FakeLive({ kind: 'slow', delayMs: 5_000, records: [makeRecord()] });
+    const service = new PriceService({
+      store,
+      live,
+      logger: silentLogger(),
+      refreshIntervalMin: 60,
+      minLiveBudgetMs: 10,
+    });
+
+    const startedAt = Date.now();
+    const result = await service.resolve(ONION, { budgetMs: 150 });
+    const waited = Date.now() - startedAt;
+
+    expect(live.calls).toHaveLength(1);
+    // Answered from the store instead of waiting out the upstream call.
+    expect(result.path).toBe('live-timeout');
+    expect(result.records[0]?.modalPrice).toBe(2_800);
+    // The point of the fix: the caller is not left listening to silence.
+    expect(waited).toBeLessThan(1_000);
+  });
+
+  it('waits for the live call when no budget is set, as the refresher needs', async () => {
+    // An unbounded budget must not be fed to setTimeout: Node clamps a delay
+    // above 2^31-1 to 1ms, which would time out every background refresh.
+    const live = new FakeLive({ kind: 'slow', delayMs: 50, records: [makeRecord()] });
+    const service = new PriceService({
+      store,
+      live,
+      logger: silentLogger(),
+      refreshIntervalMin: 60,
+    });
+
+    const result = await service.resolve(ONION);
+    expect(result.path).toBe('live');
+    expect(result.freshness).toBe('live');
   });
 
   it('reports elapsed time for metrics', async () => {

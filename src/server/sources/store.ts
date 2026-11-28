@@ -292,6 +292,45 @@ export class PriceStore {
     }>;
   }
 
+  /**
+   * Mandis that have a price for this crop, best price first.
+   *
+   * The question this answers was asked four times on one real call — "आपके
+   * पास कौन कौन सी मंडी है?", "राजस्थान में कौन सी?", "थाने डिस्ट्रिक्ट में
+   * दो-तीन बता सकती हैं?" — and refused every time, because the agent could
+   * only look up a mandi the caller could already name. A farmer who does not
+   * know which mandis report is exactly the farmer this service is for.
+   *
+   * Ordered by modal price descending, because a caller choosing between
+   * mandis is choosing where to sell.
+   */
+  marketsWithCommodity(
+    commodity: string,
+    options: { state?: string; district?: string; limit?: number } = {},
+  ): Array<MarketRef & { modalPrice: number; arrivalDate: string }> {
+    const { state, district, limit = 5 } = options;
+
+    return this.db
+      .prepare(
+        `SELECT market, district, state,
+                MAX(arrival_date) AS arrivalDate,
+                modal_price      AS modalPrice
+           FROM prices
+          WHERE commodity_key = @commodityKey
+            AND (@stateKey    IS NULL OR state_key = @stateKey)
+            AND (@districtKey IS NULL OR district  = @districtKey)
+          GROUP BY market_key
+          ORDER BY modalPrice DESC
+          LIMIT @limit`,
+      )
+      .all({
+        commodityKey: matchKey(commodity),
+        stateKey: state === undefined ? null : matchKey(state),
+        districtKey: district ?? null,
+        limit,
+      }) as Array<MarketRef & { modalPrice: number; arrivalDate: string }>;
+  }
+
   /** Distinct commodities held, for diagnostics and the refresher's planning. */
   listCommodities(): string[] {
     const rows = this.db
