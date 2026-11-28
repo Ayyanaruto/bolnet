@@ -22,6 +22,7 @@ import type {
 import type { PriceService } from '../core/priceService.js';
 import type { CommodityDictionary } from '../nlu/commodities.js';
 import type { MarketIndex } from '../nlu/markets.js';
+import { listName } from '../answer/listName.js';
 import type { ConversationParser } from '../nlu/parser.js';
 import type { SessionStore } from '../session/store.js';
 import type { PriceStore } from '../sources/store.js';
@@ -418,7 +419,7 @@ export class TurnEngine {
 
       let reply: string;
       if (nearby !== undefined) {
-        reply = this.answers.noDataHereOfferNearby(commodity, nearby);
+        reply = this.answers.noDataHereOfferNearby(commodity, listName(nearby, this.options.markets));
       } else if (alsoHere.length > 0) {
         reply = this.answers.cropsAvailableHere(
           market.market,

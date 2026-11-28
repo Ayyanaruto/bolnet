@@ -106,14 +106,16 @@ function marketName(record: Pick<PriceRecord, 'market'>): string {
 }
 
 /**
- * Names for a list the caller will choose from.
+ * Names for a keypad menu, kept distinct from each other.
  *
- * `marketName` drops the sub-yard qualifier, which is right when the caller
- * named the mandi themselves — they said "Lasalgaon" and should hear it back.
- * It is wrong in a list: Khed(Chakan), Pune(Moshi) and Pune(Pimpri) all read
- * as "Pune", so listing onion prices announced "Pune में 4,300" while a
- * follow-up lookup for Pune correctly reported no onion at all. The qualifier
- * is restored only where it is the one thing telling two mandis apart.
+ * This is the narrower of the two naming problems: the options in a menu are
+ * by definition mandis that answer to the same spoken name, so without the
+ * qualifier the menu reads "Pune के लिए 1 दबाइए, Pune के लिए 2 दबाइए" and
+ * cannot be answered at all.
+ *
+ * The other problem — a name that is unique in its list but still resolves to
+ * a different mandi — is `listName` in listName.ts, which checks against the
+ * index rather than against the list.
  */
 function distinctNames(markets: readonly Pick<PriceRecord, 'market'>[]): string[] {
   const plain = markets.map((m) => marketName(m));
@@ -208,9 +210,9 @@ export class AnswerBuilder {
   /**
    * No price for this crop at this mandi, but a neighbour has one.
    */
-  noDataHereOfferNearby(commodity: string, nearby: { market: string }): string {
+  noDataHereOfferNearby(commodity: string, nearbyName: string): string {
     const crop = cropName(commodity, this.dictionary);
-    return `इस मंडी में ${crop} का भाव नहीं मिला। ${marketName(nearby)} में देखूँ?`;
+    return `इस मंडी में ${crop} का भाव नहीं मिला। ${nearbyName} में देखूँ?`;
   }
 
   /**
@@ -248,16 +250,18 @@ export class AnswerBuilder {
    */
   marketsForCrop(
     commodity: string,
-    found: readonly { market: string; modalPrice: number }[],
+    found: readonly { name: string; modalPrice: number }[],
     where?: string,
   ): string {
     const crop = cropName(commodity, this.dictionary);
     const region = where === undefined || where === '' ? '' : `${where} में `;
 
-    const top = found.slice(0, 3);
-    const names = distinctNames(top);
-    const listed = top
-      .map((m, i) => `${names[i] as string} में ${formatRupees(m.modalPrice)}`)
+    // The names arrive ready to say: the caller resolved each one against the
+    // market index already, so a name read out here is one the caller can ask
+    // about and reach the same mandi.
+    const listed = found
+      .slice(0, 3)
+      .map((m) => `${m.name} में ${formatRupees(m.modalPrice)}`)
       .join(', ');
 
     return `${region}${crop} का भाव — ${listed} रुपये क्विंटल। किस मंडी के बारे में और बताऊँ?`;

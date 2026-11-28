@@ -529,3 +529,42 @@ describe('markets_for_crop stays where the conversation is', () => {
     expect(result.speak).not.toContain('Khed');
   });
 });
+
+describe('an offered mandi name must reach that mandi', () => {
+  /**
+   * The three Pune yards are the case. A caller saying "पुणे" resolves to
+   * APMC Pune, so reading Pune(Pimpri) out as "Pune" told the caller onion
+   * was 4,300 at a mandi where a follow-up lookup correctly found none. Two
+   * yards, one spoken name, and the service appearing to contradict itself.
+   */
+  const yards = [
+    makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Tomato', modalPrice: 1500, source: 'seed' }),
+    makeRecord({ market: 'Pune(Pimpri)', district: 'Pune', commodity: 'Onion', modalPrice: 4300, source: 'seed' }),
+    makeRecord({ market: 'Lasalgaon(Vinchur)', district: 'Nashik', commodity: 'Onion', modalPrice: 2800, source: 'seed' }),
+  ];
+
+  it('keeps the qualifier when the short name resolves elsewhere', async () => {
+    const result = await tool(yards).marketsForCrop({ commodity: 'प्याज़' });
+
+    expect(result.speak).toContain('Pune Pimpri में 4,300');
+    expect(result.options).toContain('Pune Pimpri');
+  });
+
+  it('drops the qualifier when the short name resolves to the same mandi', async () => {
+    // Nothing else answers to "Lasalgaon", so the sub-yard adds only noise.
+    const result = await tool(yards).marketsForCrop({ commodity: 'प्याज़' });
+
+    expect(result.speak).toContain('Lasalgaon में 2,800');
+    expect(result.speak).not.toContain('Lasalgaon Vinchur');
+  });
+
+  it('names a neighbour the caller can actually ask for', async () => {
+    // Pune has no onion; the neighbour offered is Pune(Pimpri), which must
+    // not be offered as "Pune" — the mandi that just failed.
+    const result = await tool(yards).handle({ commodity: 'प्याज़', market: 'पुणे' });
+
+    expect(result.status).toBe('no_data');
+    expect(result.options?.[0]).toBe('Pune Pimpri');
+    expect(result.speak).toContain('Pune Pimpri');
+  });
+});

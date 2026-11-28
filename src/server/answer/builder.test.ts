@@ -176,7 +176,7 @@ describe('the disambiguation menu', () => {
 
 describe('the dead-end lines', () => {
   it('offers a named neighbour when this mandi has no price', () => {
-    const reply = builder().noDataHereOfferNearby('Onion', { market: 'APMC Yeola' });
+    const reply = builder().noDataHereOfferNearby('Onion', 'Yeola');
     expect(reply).toContain('प्याज़');
     expect(reply).toContain('Yeola');
     expect(reply).toContain('देखूँ?');

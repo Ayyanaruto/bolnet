@@ -28,6 +28,7 @@ import type { MarketIndex } from '../nlu/markets.js';
 import type { PriceStore } from '../sources/store.js';
 import type { AnswerBuilder } from '../answer/builder.js';
 import { answerForRecord } from '../core/answerForRecord.js';
+import { listName } from '../answer/listName.js';
 
 /** What the agent sends. Raw words, in whatever script the caller used. */
 export const MandiPriceRequest = z.object({
@@ -173,8 +174,8 @@ export class MandiPriceTool {
         speak:
           nearby === undefined
             ? answers.noDataAtAll(commodity)
-            : answers.noDataHereOfferNearby(commodity, nearby),
-        ...(nearby === undefined ? {} : { options: [spokenName(nearby)] }),
+            : answers.noDataHereOfferNearby(commodity, listName(nearby, markets)),
+        ...(nearby === undefined ? {} : { options: [listName(nearby, markets)] }),
       };
     }
 
@@ -303,10 +304,12 @@ export class MandiPriceTool {
       'markets-for-crop answered',
     );
 
+    const named = found.map((m) => ({ name: listName(m, markets), modalPrice: m.modalPrice }));
+
     return {
       status: 'markets_here',
-      speak: answers.marketsForCrop(commodity, found, where),
-      options: found.slice(0, 3).map((m) => spokenName(m)),
+      speak: answers.marketsForCrop(commodity, named, where),
+      options: named.slice(0, 3).map((m) => m.name),
     };
   }
 
