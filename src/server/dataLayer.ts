@@ -24,6 +24,8 @@ import { RuleParser } from './nlu/parser.js';
 import { MemorySessionStore, type SessionStore } from './session/store.js';
 import { TurnEngine } from './engine/turnEngine.js';
 import { EventHub } from './events.js';
+import { SarvamVoice } from './voice/sarvam.js';
+import { Metrics } from './metrics.js';
 
 /** How many crops the refresher keeps warm, from the dictionary's order. */
 const REFRESH_TOP_CROPS = 30;
@@ -39,6 +41,9 @@ export interface DataLayer {
   events: EventHub;
   refresher: Refresher | null;
   breaker: CircuitBreaker;
+  /** Absent when SARVAM_API_KEY is not set. */
+  sarvam: SarvamVoice | undefined;
+  metrics: Metrics;
   seedResult: SeedLoadResult;
   getCapabilities: () => Capabilities;
   shutdown: () => Promise<void>;
@@ -72,7 +77,14 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
   // fresh prices under the committed file.
   const seedResult = loadSeedIfEmpty(store, seedPath, logger);
 
+  const metrics = new Metrics();
   const breaker = new CircuitBreaker({ threshold: 3, resetMs: 60_000 });
+
+  // Speech is an upgrade over the browser's own, never a requirement.
+  const sarvam =
+    config.SARVAM_API_KEY === undefined
+      ? undefined
+      : new SarvamVoice({ apiKey: config.SARVAM_API_KEY, logger });
 
   const live =
     config.liveDataEnabled && config.DATAGOV_API_KEY !== undefined
@@ -122,6 +134,12 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
       intervalMin: config.REFRESH_INTERVAL_MIN,
       breaker,
       onCycleComplete: () => {
+        const cycle = refresher?.lastCycle;
+        if (cycle !== undefined && cycle !== null) {
+          metrics.refreshSeconds.observe(cycle.durationMs / 1000);
+          metrics.refreshRecords.inc(cycle.recordsWritten);
+        }
+        metrics.storedRecords.set(store.count());
         service.invalidateHotCache();
         // New markets may have appeared, so the index is rebuilt rather than
         // left describing yesterday's list.
@@ -188,6 +206,8 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     store.close();
   };
 
+  metrics.storedRecords.set(store.count());
+
   logger.info(
     {
       dbPath,
@@ -197,6 +217,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
       liveSource: live !== undefined,
       crops: dictionary.entries.length,
       marketIndex: markets.size,
+      sarvamVoice: sarvam !== undefined,
     },
     'data layer ready',
   );
@@ -212,6 +233,8 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     events,
     refresher,
     breaker,
+    sarvam,
+    metrics,
     seedResult,
     getCapabilities,
     shutdown,

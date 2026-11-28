@@ -11,6 +11,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Capabilities, PriceRecord, Step, TurnResult } from '../../shared/types.js';
 import { getCapabilities, getSessionId, postTurn, subscribeToSteps } from './api.js';
 import {
+  isRecordingSupported,
+  speakViaServer,
+  transcribeViaServer,
+  VoiceRecorder,
+} from './sarvamVoice.js';
+import {
   isRecognitionSupported,
   isSynthesisSupported,
   loadVoices,
@@ -79,6 +85,9 @@ export function useConversation(): Conversation {
 
   const sessionId = useRef(getSessionId());
   const listener = useRef(new SpeechListener());
+  const recorder = useRef(new VoiceRecorder());
+  /** Mirrors `capabilities.voice`, readable from callbacks without re-binding. */
+  const useSarvam = useRef(false);
   const voice = useRef<SpeechSynthesisVoice | null>(null);
   const bubbleId = useRef(0);
   const fillerTimers = useRef<number[]>([]);
@@ -89,6 +98,21 @@ export function useConversation(): Conversation {
   const addBubble = useCallback((who: Bubble['who'], text: string) => {
     bubbleId.current += 1;
     setBubbles((current) => [...current, { id: bubbleId.current, who, text }]);
+  }, []);
+
+  /**
+   * Speaks a line, preferring Sarvam when a key is configured.
+   *
+   * Falls back to the browser voice whenever the server cannot produce audio,
+   * so a missing key, an upstream hiccup or a dropped network degrades the
+   * voice rather than silencing the answer.
+   */
+  const say = useCallback(async (text: string) => {
+    if (useSarvam.current) {
+      const spoken = await speakViaServer(text);
+      if (spoken) return;
+    }
+    await speak(text, { voice: voice.current });
   }, []);
 
   const clearFillers = useCallback(() => {
@@ -107,7 +131,9 @@ export function useConversation(): Conversation {
 
     getCapabilities()
       .then((caps) => {
-        if (!cancelled) setCapabilities(caps);
+        if (cancelled) return;
+        setCapabilities(caps);
+        useSarvam.current = caps.voice === 'sarvam' && isRecordingSupported();
       })
       .catch(() => {
         if (!cancelled) setError('सेवा से संपर्क नहीं हुआ');
@@ -157,12 +183,9 @@ export function useConversation(): Conversation {
       // three seconds and repeats until the answer lands.
       fillerTimers.current.push(
         window.setTimeout(() => {
-          void speak(FILLER_LINE, { voice: voice.current });
+          void say(FILLER_LINE);
           fillerTimers.current.push(
-            window.setInterval(
-              () => void speak(FILLER_LINE, { voice: voice.current }),
-              FILLER_EVERY_MS,
-            ) as unknown as number,
+            window.setInterval(() => void say(FILLER_LINE), FILLER_EVERY_MS) as unknown as number,
           );
         }, FILLER_AFTER_MS),
       );
@@ -176,7 +199,7 @@ export function useConversation(): Conversation {
         addBubble('bolnet', result.reply);
 
         setPhase('speaking');
-        await speak(result.reply, { voice: voice.current });
+        await say(result.reply);
         setPhase('idle');
       } catch (err) {
         clearFillers();
@@ -184,8 +207,56 @@ export function useConversation(): Conversation {
         setError(err instanceof Error ? err.message : 'कुछ गड़बड़ हुई');
       }
     },
-    [addBubble, clearFillers],
+    [addBubble, clearFillers, say],
   );
+
+  /**
+   * Records audio and has the server transcribe it with Sarvam.
+   *
+   * Used only when a key is configured. Any failure — no key, upstream
+   * trouble, an empty recording — hands back to browser recognition rather
+   * than leaving the caller holding a dead button.
+   */
+  const listenViaSarvam = useCallback(async (): Promise<boolean> => {
+    try {
+      await recorder.current.start(() => {
+        void (async () => {
+          const recording = await recorder.current.stop();
+          if (recording === null) {
+            setPhase('idle');
+            return;
+          }
+
+          setPhase('thinking');
+          setCaption('समझ रहा हूँ...');
+          const transcript = await transcribeViaServer(recording);
+
+          if (transcript === null) {
+            // Nothing usable came back; say so rather than sending an empty turn.
+            setPhase('idle');
+            setCaption('');
+            setMicProblem('no-speech');
+            return;
+          }
+          void send({ text: transcript }, transcript);
+        })();
+      });
+
+      setPhase('listening');
+      setCaption('बोलिए — जैसे "लासलगाँव में प्याज़ का भाव"');
+      return true;
+    } catch (err) {
+      recorder.current.cancel();
+      // getUserMedia throws NotAllowedError when the mic is refused.
+      const name = err instanceof Error ? err.name : '';
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        setMicProblem('permission-denied');
+      } else if (name === 'NotFoundError') {
+        setMicProblem('no-mic');
+      }
+      return false;
+    }
+  }, [send]);
 
   const startListening = useCallback(() => {
     // Stop talking first, so pressing the mic mid-answer interrupts cleanly.
@@ -194,24 +265,38 @@ export function useConversation(): Conversation {
     setError(null);
     setCaption('');
 
-    const started = listener.current.start({
-      onInterim: setCaption,
-      onFinal: (text) => void send({ text }, text),
-      onError: (failure) => {
-        // A pause is not a failure worth reporting; everything else is.
-        if (failure !== 'no-speech' && failure !== 'aborted') setMicProblem(failure);
-        setPhase('idle');
-      },
-      onEnd: () => {
-        setPhase((current) => (current === 'listening' ? 'idle' : current));
-      },
-    });
+    if (useSarvam.current) {
+      void listenViaSarvam().then((ok) => {
+        // Fall through to the browser recogniser if recording could not start
+        // for a reason other than a refused mic.
+        if (!ok && micProblem === null) startBrowserListening();
+      });
+      return;
+    }
 
-    if (started) setPhase('listening');
-  }, [send]);
+    startBrowserListening();
+
+    function startBrowserListening(): void {
+      const started = listener.current.start({
+        onInterim: setCaption,
+        onFinal: (text) => void send({ text }, text),
+        onError: (failure) => {
+          // A pause is not a failure worth reporting; everything else is.
+          if (failure !== 'no-speech' && failure !== 'aborted') setMicProblem(failure);
+          setPhase('idle');
+        },
+        onEnd: () => {
+          setPhase((current) => (current === 'listening' ? 'idle' : current));
+        },
+      });
+
+      if (started) setPhase('listening');
+    }
+  }, [send, listenViaSarvam, micProblem]);
 
   const stopListening = useCallback(() => {
     listener.current.stop();
+    recorder.current.cancel();
     setPhase('idle');
     setCaption('');
   }, []);
@@ -237,8 +322,8 @@ export function useConversation(): Conversation {
     const reply = lastResult?.reply;
     if (reply === undefined) return;
     setPhase('speaking');
-    void speak(reply, { voice: voice.current }).then(() => setPhase('idle'));
-  }, [lastResult]);
+    void say(reply).then(() => setPhase('idle'));
+  }, [lastResult, say]);
 
   return {
     phase,

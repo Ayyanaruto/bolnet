@@ -1,0 +1,12 @@
+{
+  "_comment": "Copy to .mcp.json and fill in your key. The real file is gitignored because it holds the secret in plain text. This MCP server is a development tool for configuring the Sarvam voice agent; Bolnet itself never calls it at runtime.",
+  "mcpServers": {
+    "sarvam": {
+      "command": "uvx",
+      "args": ["sarvam-mcp"],
+      "env": {
+        "SARVAM_API_KEY": "your-sarvam-key-here"
+      }
+    }
+  }
+}

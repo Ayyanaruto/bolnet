@@ -10,11 +10,16 @@ import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
 import fastifyStatic from '@fastify/static';
+import fastifyHelmet from '@fastify/helmet';
+import fastifyRateLimit from '@fastify/rate-limit';
+import fastifyMultipart from '@fastify/multipart';
 import type { Logger } from 'pino';
 import type { Config } from './config.js';
 import type { Readiness } from './readiness.js';
 import type { Capabilities } from '../shared/types.js';
 import { registerTurnRoutes, type TurnRouteDeps } from './routes/turn.js';
+import { registerVoiceRoutes, type VoiceRouteDeps } from './routes/voice.js';
+import { BREAKER_STATE_VALUES, type Metrics } from './metrics.js';
 
 export interface AppDeps {
   config: Config;
@@ -32,6 +37,10 @@ export interface AppDeps {
    * that only exercise readiness, can be built without the whole engine.
    */
   conversation?: TurnRouteDeps;
+  /** Speech endpoints. Absent means /api/stt and /api/tts answer 501. */
+  voice?: VoiceRouteDeps;
+  /** Absent in tests that do not care about instrumentation. */
+  metrics?: Metrics | undefined;
 }
 
 /** Capabilities derivable from config alone — the baseline before data exists. */
@@ -62,6 +71,51 @@ export async function buildApp(deps: AppDeps) {
     bodyLimit: 64 * 1024,
   });
 
+  // --- security headers ---
+  // The policy is tight but has to leave three things working: microphone
+  // capture, the SSE stream, and audio played back from a blob URL. A policy
+  // that breaks the mic would disable the entire product.
+  await app.register(fastifyHelmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        // Mantine injects styles at runtime, so inline styles must be allowed.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        scriptSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:'],
+        // 'self' covers the EventSource step stream.
+        connectSrc: ["'self'"],
+        // Synthesised audio arrives as a blob URL.
+        mediaSrc: ["'self'", 'blob:', 'data:'],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+      },
+    },
+    // Lets the page use the microphone while denying everything else by default.
+    crossOriginEmbedderPolicy: false,
+  });
+
+  // Audio uploads for /api/stt.
+  await app.register(fastifyMultipart);
+
+  // --- rate limiting ---
+  // Per IP, applied only to the routes that cost money or upstream quota.
+  // Health and readiness stay unlimited so a load balancer is never throttled.
+  await app.register(fastifyRateLimit, {
+    global: false,
+    max: 60,
+    timeWindow: '1 minute',
+    // A caller who hits the limit still gets a spoken Hindi sentence rather
+    // than a bare 429 their phone cannot read out.
+    errorResponseBuilder: () => ({
+      statusCode: 429,
+      error: 'too_many_requests',
+      reply: 'बहुत ज़्यादा सवाल आ गए। थोड़ी देर बाद कोशिश कीजिए।',
+      status: 'not_understood',
+    }),
+  });
+
   // Attach sessionId to every log line for a request that carries one, so a
   // whole conversation can be reconstructed from logs.
   app.addHook('onRequest', async (req) => {
@@ -86,8 +140,21 @@ export async function buildApp(deps: AppDeps) {
 
   app.get('/api/capabilities', async () => getCapabilities());
 
+  const metrics = deps.metrics;
+  if (metrics !== undefined) {
+    app.get('/api/metrics', async (_req, reply) => {
+      // Sampled at scrape time so the gauge is never stale.
+      metrics.breakerState.set(BREAKER_STATE_VALUES[getCapabilities().breaker]);
+      return reply.header('content-type', metrics.contentType).send(await metrics.render());
+    });
+  }
+
   if (deps.conversation !== undefined) {
-    registerTurnRoutes(app, deps.conversation);
+    registerTurnRoutes(app, deps.conversation, metrics);
+  }
+
+  if (deps.voice !== undefined) {
+    registerVoiceRoutes(app, deps.voice);
   }
 
   // --- static client ---

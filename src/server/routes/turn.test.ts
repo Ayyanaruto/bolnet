@@ -30,6 +30,8 @@ async function appWithStack() {
     readiness,
     getCapabilities: data.getCapabilities,
     conversation: { engine: data.engine, events: data.events },
+    voice: { sarvam: data.sarvam, metrics: data.metrics },
+    metrics: data.metrics,
     clientDir: '/nonexistent',
   });
 
@@ -193,6 +195,69 @@ describe('GET /api/events', () => {
       'fetched',
       'answered',
     ]);
+
+    await app.close();
+    await data.shutdown();
+  });
+});
+
+describe('speech endpoints without a key', () => {
+  it('answers 501 {"error":"key not set"} rather than pretending', async () => {
+    // The hackathon rule: a missing key disables a feature, never crashes and
+    // never silently degrades into something that looks like it worked.
+    const { app, data } = await appWithStack();
+
+    const tts = await app.inject({
+      method: 'POST',
+      url: '/api/tts',
+      payload: { text: 'नमस्ते' },
+    });
+    expect(tts.statusCode).toBe(501);
+    expect(tts.json()).toEqual({ error: 'key not set' });
+
+    await app.close();
+    await data.shutdown();
+  });
+});
+
+describe('metrics', () => {
+  it('records a turn against its status and data source', async () => {
+    const { app, data } = await appWithStack();
+
+    await app.inject({
+      method: 'POST',
+      url: '/api/turn',
+      payload: { sessionId: 'metric-1', text: 'लासलगाँव में प्याज़ का भाव' },
+    });
+
+    const res = await app.inject({ method: 'GET', url: '/api/metrics' });
+    expect(res.statusCode).toBe(200);
+
+    const body = res.body;
+    expect(body).toContain('bolnet_turns_total');
+    // The label carries which tier answered, which is the question worth
+    // asking of a running instance.
+    expect(body).toMatch(/bolnet_data_source_total\{source="seed"\}\s+1/);
+    expect(body).toContain('bolnet_stage_duration_seconds');
+    expect(body).toContain('bolnet_stored_records');
+
+    await app.close();
+    await data.shutdown();
+  });
+});
+
+describe('security headers', () => {
+  it('sets a policy that still leaves the mic and the step stream working', async () => {
+    const { app, data } = await appWithStack();
+    const res = await app.inject({ method: 'GET', url: '/api/health' });
+
+    const csp = res.headers['content-security-policy'];
+    expect(csp).toBeDefined();
+    expect(String(csp)).toContain("default-src 'self'");
+    // EventSource needs connect-src, and synthesised audio arrives as a blob.
+    expect(String(csp)).toContain("connect-src 'self'");
+    expect(String(csp)).toContain('blob:');
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
 
     await app.close();
     await data.shutdown();

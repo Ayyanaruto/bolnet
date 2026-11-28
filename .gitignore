@@ -10,3 +10,7 @@ var/
 # Bulk CSV exports used to build the seed are too large to commit; the seed
 # they produce (data/seed.json) is committed instead.
 data/raw/
+
+# Local MCP server config — holds the Sarvam key in plain text.
+# .mcp.json.example documents the shape without the secret.
+.mcp.json

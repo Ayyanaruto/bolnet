@@ -12,6 +12,7 @@ import type { Logger } from 'pino';
 import { z } from 'zod';
 import type { TurnEngine } from '../engine/turnEngine.js';
 import type { EventHub } from '../events.js';
+import type { Metrics } from '../metrics.js';
 
 /**
  * The app is built with a pino `loggerInstance`, which parameterises the
@@ -50,8 +51,12 @@ export interface TurnRouteDeps {
   events: EventHub;
 }
 
-export function registerTurnRoutes(app: BolnetApp, deps: TurnRouteDeps): void {
-  app.post('/api/turn', async (request, reply) => {
+export function registerTurnRoutes(
+  app: BolnetApp,
+  deps: TurnRouteDeps,
+  metrics?: Metrics,
+): void {
+  app.post('/api/turn', { config: { rateLimit: { max: 60, timeWindow: '1 minute' } } }, async (request, reply) => {
     const parsed = TurnBody.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
@@ -63,11 +68,20 @@ export function registerTurnRoutes(app: BolnetApp, deps: TurnRouteDeps): void {
     const { sessionId, text, keypad } = parsed.data;
     const startedAt = Date.now();
 
-    const result = await deps.engine.handle({
+    const input = {
       sessionId,
       ...(text === undefined ? {} : { text }),
       ...(keypad === undefined ? {} : { keypad }),
-    });
+    };
+    const result =
+      metrics === undefined
+        ? await deps.engine.handle(input)
+        : await metrics.time('turn', () => deps.engine.handle(input));
+
+    metrics?.turns.inc({ status: result.status, freshness: result.freshness ?? 'none' });
+    if (result.freshness !== undefined && result.freshness !== null) {
+      metrics?.dataSource.inc({ source: result.freshness });
+    }
 
     request.log.info(
       {

@@ -21,9 +21,73 @@ import { matchForms, skeleton, toLatin } from './transliterate.js';
  * Words that carry no content for us: question scaffolding, postpositions,
  * and the word "mandi" itself. Removing them leaves the mandi name behind.
  *
- * Held in transliterated Latin form so one list covers both scripts.
+ * Every entry is passed through the transliterator before use, so the list is
+ * matched in exactly the form the parser will see. Hand-writing romanisations
+ * silently failed: "बताइए" transliterates to "bataie", the list said
+ * "bataiye", and the word survived into the mandi name — turning
+ * "पुणे में टमाटर का भाव बताइए" into a search for the market "पुणे बताइए",
+ * which does not exist. Entries may be written in either script.
  */
-const STOPWORDS = new Set([
+const STOPWORD_SOURCES = [
+  // Devanagari, as a caller actually speaks and a recogniser actually writes.
+  'क्या',
+  'है',
+  'हैं',
+  'था',
+  'बताइए',
+  'बताओ',
+  'बतायें',
+  'बोलिए',
+  'बोलो',
+  'कितना',
+  'कितने',
+  'चाहिए',
+  'जानना',
+  'देखिए',
+  'मुझे',
+  'मंडी',
+  'में',
+  'का',
+  'की',
+  'के',
+  'से',
+  'भाव',
+  'दाम',
+  'रेट',
+  'कीमत',
+  'रुपये',
+  'रुपए',
+  'क्विंटल',
+  'किलो',
+  'आज',
+  'अभी',
+  'ज़रा',
+  'सांगा', // Marathi "tell"
+  'काय', // Marathi "what"
+  'आहे', // Marathi "is"
+  'किती', // Marathi "how much"
+  'मध्ये', // Marathi "in"
+  // Spelled-out amounts, which recognisers write as words.
+  'एक',
+  'दो',
+  'तीन',
+  'चार',
+  'पाँच',
+  'पांच',
+  'छह',
+  'सात',
+  'आठ',
+  'नौ',
+  'दस',
+  'बीस',
+  'सौ',
+  'हज़ार',
+  'हजार',
+  'लाख',
+];
+
+/** The same words as romanised spellings a recogniser might emit directly. */
+const STOPWORD_SOURCES_LATIN = [
   // question and verb scaffolding
   'kya',
   'kiya',
@@ -71,11 +135,37 @@ const STOPWORDS = new Set([
   'kimmat',
   'rupye',
   'rupaye',
+  'rupaya',
+  'rupe',
   'rupees',
   'quintal',
   'kintal',
+  // क्विंटल transliterates to "kvintal", not "quintal" — the English spelling
+  // alone never matched anything a caller actually said.
+  'kvintal',
+  'kwintal',
   'kilo',
   'kg',
+  // Speech recognition writes amounts as words ("दो हज़ार आठ सौ"), and those
+  // words would otherwise be read as part of the mandi's name. Verified
+  // against real Sarvam transcripts.
+  'ek',
+  'do',
+  'tin',
+  'char',
+  'panch',
+  'chah',
+  'chhah',
+  'sat',
+  'ath',
+  'nau',
+  'das',
+  'bis',
+  'sau',
+  'hajar',
+  'hajaar',
+  'hazar',
+  'lakh',
   // place scaffolding
   'mandi',
   'mande',
@@ -126,7 +216,16 @@ const STOPWORDS = new Set([
   'okay',
   'thik',
   'bilkul',
-]);
+];
+
+/**
+ * The matching set: every source word in the exact form the parser sees.
+ */
+const STOPWORDS = new Set(
+  [...STOPWORD_SOURCES, ...STOPWORD_SOURCES_LATIN]
+    .map((word) => matchForms(word).latin)
+    .filter((word) => word !== ''),
+);
 
 /** Phrases that mean "say that again". */
 const REPEAT_PATTERNS = [

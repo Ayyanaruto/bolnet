@@ -4,212 +4,587 @@
     {
       "canonical": "Onion",
       "hi": "प्याज़",
-      "synonyms": ["प्याज़", "प्याज", "पयाज", "कांदा", "कान्दा", "pyaz", "pyaaz", "piyaz", "kanda", "kando", "onion"]
+      "synonyms": [
+        "प्याज़",
+        "प्याज",
+        "पयाज",
+        "कांदा",
+        "कान्दा",
+        "pyaz",
+        "pyaaz",
+        "piyaz",
+        "kanda",
+        "kando",
+        "onion",
+        "प्यास",
+        "pyas",
+        "प्याच"
+      ]
     },
     {
       "canonical": "Tomato",
       "hi": "टमाटर",
-      "synonyms": ["टमाटर", "टमाटार", "टोमॅटो", "टोमाटो", "tamatar", "tamaatar", "tomato", "tometo"]
+      "synonyms": [
+        "टमाटर",
+        "टमाटार",
+        "टोमॅटो",
+        "टोमाटो",
+        "tamatar",
+        "tamaatar",
+        "tomato",
+        "tometo",
+        "तमातर"
+      ]
     },
     {
       "canonical": "Potato",
       "hi": "आलू",
-      "synonyms": ["आलू", "आलु", "बटाटा", "aloo", "alu", "aalu", "batata", "potato"]
+      "synonyms": [
+        "आलू",
+        "आलु",
+        "बटाटा",
+        "aloo",
+        "alu",
+        "aalu",
+        "batata",
+        "potato"
+      ]
     },
     {
       "canonical": "Wheat",
       "hi": "गेहूँ",
-      "synonyms": ["गेहूँ", "गेहूं", "गेहु", "गहू", "गव्हाचा", "गहूँ", "gehu", "gehun", "gehoon", "gahu", "wheat", "kanak"]
+      "synonyms": [
+        "गेहूँ",
+        "गेहूं",
+        "गेहु",
+        "गहू",
+        "गव्हाचा",
+        "गहूँ",
+        "gehu",
+        "gehun",
+        "gehoon",
+        "gahu",
+        "wheat",
+        "kanak"
+      ]
     },
     {
       "canonical": "Soyabean",
       "hi": "सोयाबीन",
-      "synonyms": ["सोयाबीन", "सोयबीन", "सोया", "soyabean", "soybean", "soya", "sobean"]
+      "synonyms": [
+        "सोयाबीन",
+        "सोयबीन",
+        "सोया",
+        "soyabean",
+        "soybean",
+        "soya",
+        "sobean"
+      ]
     },
     {
       "canonical": "Cotton",
       "hi": "कपास",
-      "synonyms": ["कपास", "कपास", "कापूस", "रुई", "kapas", "kapaas", "kapus", "cotton", "rui"]
+      "synonyms": [
+        "कपास",
+        "कपास",
+        "कापूस",
+        "रुई",
+        "kapas",
+        "kapaas",
+        "kapus",
+        "cotton",
+        "rui"
+      ]
     },
     {
       "canonical": "Red gram/Arhar/Tur(whole)",
       "hi": "अरहर (तूर)",
-      "synonyms": ["अरहर", "अरहार", "तूर", "तुअर", "तुवर", "arhar", "arhad", "tur", "toor", "tuar", "tuvar", "red gram", "redgram"]
+      "synonyms": [
+        "अरहर",
+        "अरहार",
+        "तूर",
+        "तुअर",
+        "तुवर",
+        "arhar",
+        "arhad",
+        "tur",
+        "toor",
+        "tuar",
+        "tuvar",
+        "red gram",
+        "redgram"
+      ]
     },
     {
       "canonical": "Bengal Gram(Gram)(Whole)",
       "hi": "चना",
-      "synonyms": ["चना", "चणा", "हरभरा", "छोला", "chana", "channa", "chana dal", "harbhara", "gram", "bengal gram", "chola"]
+      "synonyms": [
+        "चना",
+        "चणा",
+        "हरभरा",
+        "छोला",
+        "chana",
+        "channa",
+        "chana dal",
+        "harbhara",
+        "gram",
+        "bengal gram",
+        "chola"
+      ]
     },
     {
       "canonical": "Black Gram(Urd Beans)(Whole)",
       "hi": "उड़द",
-      "synonyms": ["उड़द", "उरद", "उडीद", "urad", "urd", "udid", "black gram", "blackgram"]
+      "synonyms": [
+        "उड़द",
+        "उरद",
+        "उडीद",
+        "urad",
+        "urd",
+        "udid",
+        "black gram",
+        "blackgram"
+      ]
     },
     {
       "canonical": "Garlic",
       "hi": "लहसुन",
-      "synonyms": ["लहसुन", "लहसन", "लसूण", "लसुण", "lehsun", "lahsun", "lasun", "lason", "garlic"]
+      "synonyms": [
+        "लहसुन",
+        "लहसन",
+        "लसूण",
+        "लसुण",
+        "lehsun",
+        "lahsun",
+        "lasun",
+        "lason",
+        "garlic"
+      ]
     },
     {
       "canonical": "Green Chilli",
       "hi": "हरी मिर्च",
-      "synonyms": ["हरी मिर्च", "हरीमिर्च", "मिर्ची", "मिरची", "हिरवी मिरची", "hari mirch", "mirchi", "mirch", "hirvi mirchi", "green chilli", "green chili"]
+      "synonyms": [
+        "हरी मिर्च",
+        "हरीमिर्च",
+        "मिर्ची",
+        "मिरची",
+        "हिरवी मिरची",
+        "hari mirch",
+        "mirchi",
+        "mirch",
+        "hirvi mirchi",
+        "green chilli",
+        "green chili"
+      ]
     },
     {
       "canonical": "Dry Chillies",
       "hi": "सूखी मिर्च",
-      "synonyms": ["सूखी मिर्च", "लाल मिर्च", "सुकी मिरची", "lal mirch", "sukhi mirch", "suki mirchi", "dry chilli", "dry chillies", "red chilli"]
+      "synonyms": [
+        "सूखी मिर्च",
+        "लाल मिर्च",
+        "सुकी मिरची",
+        "lal mirch",
+        "sukhi mirch",
+        "suki mirchi",
+        "dry chilli",
+        "dry chillies",
+        "red chilli"
+      ]
     },
     {
       "canonical": "Maize",
       "hi": "मक्का",
-      "synonyms": ["मक्का", "मकई", "मक्की", "मका", "makka", "makai", "makki", "maka", "maize", "corn"]
+      "synonyms": [
+        "मक्का",
+        "मकई",
+        "मक्की",
+        "मका",
+        "makka",
+        "makai",
+        "makki",
+        "maka",
+        "maize",
+        "corn"
+      ]
     },
     {
       "canonical": "Paddy(Common)",
       "hi": "धान",
-      "synonyms": ["धान", "चावल", "भात", "तांदूळ", "dhan", "dhaan", "paddy", "chawal", "tandul", "bhat"]
+      "synonyms": [
+        "धान",
+        "चावल",
+        "भात",
+        "तांदूळ",
+        "dhan",
+        "dhaan",
+        "paddy",
+        "chawal",
+        "tandul",
+        "bhat"
+      ]
     },
     {
       "canonical": "Paddy(Basmati)",
       "hi": "बासमती धान",
-      "synonyms": ["बासमती", "बासमती धान", "basmati", "basmati dhan", "basmati paddy"]
+      "synonyms": [
+        "बासमती",
+        "बासमती धान",
+        "basmati",
+        "basmati dhan",
+        "basmati paddy"
+      ]
     },
     {
       "canonical": "Banana",
       "hi": "केला",
-      "synonyms": ["केला", "केले", "केळी", "kela", "kele", "keli", "banana"]
+      "synonyms": [
+        "केला",
+        "केले",
+        "केळी",
+        "kela",
+        "kele",
+        "keli",
+        "banana"
+      ]
     },
     {
       "canonical": "Brinjal",
       "hi": "बैंगन",
-      "synonyms": ["बैंगन", "बेंगन", "वांगी", "भांटा", "baingan", "bengan", "vangi", "bhanta", "brinjal", "eggplant"]
+      "synonyms": [
+        "बैंगन",
+        "बेंगन",
+        "वांगी",
+        "भांटा",
+        "baingan",
+        "bengan",
+        "vangi",
+        "bhanta",
+        "brinjal",
+        "eggplant"
+      ]
     },
     {
       "canonical": "Cabbage",
       "hi": "पत्ता गोभी",
-      "synonyms": ["पत्ता गोभी", "बंद गोभी", "गोभी", "कोबी", "patta gobhi", "band gobhi", "gobhi", "kobi", "cabbage"]
+      "synonyms": [
+        "पत्ता गोभी",
+        "बंद गोभी",
+        "गोभी",
+        "कोबी",
+        "patta gobhi",
+        "band gobhi",
+        "gobhi",
+        "kobi",
+        "cabbage"
+      ]
     },
     {
       "canonical": "Cauliflower",
       "hi": "फूल गोभी",
-      "synonyms": ["फूल गोभी", "फुलगोभी", "फ्लॉवर", "phool gobhi", "phul gobhi", "flower", "cauliflower"]
+      "synonyms": [
+        "फूल गोभी",
+        "फुलगोभी",
+        "फ्लॉवर",
+        "phool gobhi",
+        "phul gobhi",
+        "flower",
+        "cauliflower"
+      ]
     },
     {
       "canonical": "Turmeric",
       "hi": "हल्दी",
-      "synonyms": ["हल्दी", "हळद", "haldi", "halad", "halad", "turmeric"]
+      "synonyms": [
+        "हल्दी",
+        "हळद",
+        "haldi",
+        "halad",
+        "halad",
+        "turmeric"
+      ]
     },
     {
       "canonical": "Groundnut",
       "hi": "मूंगफली",
-      "synonyms": ["मूंगफली", "मुंगफली", "भुईमूग", "शेंगदाणा", "mungfali", "moongfali", "bhuimug", "shengdana", "groundnut", "peanut"]
+      "synonyms": [
+        "मूंगफली",
+        "मुंगफली",
+        "भुईमूग",
+        "शेंगदाणा",
+        "mungfali",
+        "moongfali",
+        "bhuimug",
+        "shengdana",
+        "groundnut",
+        "peanut"
+      ]
     },
     {
       "canonical": "Green Gram(Moong)(Whole)",
       "hi": "मूंग",
-      "synonyms": ["मूंग", "मुंग", "मूग", "moong", "mung", "mug", "green gram", "greengram"]
+      "synonyms": [
+        "मूंग",
+        "मुंग",
+        "मूग",
+        "moong",
+        "mung",
+        "mug",
+        "green gram",
+        "greengram"
+      ]
     },
     {
       "canonical": "Lentil(Masur)(Whole)",
       "hi": "मसूर",
-      "synonyms": ["मसूर", "मसुर", "masur", "masoor", "lentil"]
+      "synonyms": [
+        "मसूर",
+        "मसुर",
+        "masur",
+        "masoor",
+        "lentil"
+      ]
     },
     {
       "canonical": "Mustard",
       "hi": "सरसों",
-      "synonyms": ["सरसों", "सरसो", "मोहरी", "राई", "sarson", "sarso", "mohri", "rai", "mustard"]
+      "synonyms": [
+        "सरसों",
+        "सरसो",
+        "मोहरी",
+        "राई",
+        "sarson",
+        "sarso",
+        "mohri",
+        "rai",
+        "mustard"
+      ]
     },
     {
       "canonical": "Bajra(Pearl Millet/Cumbu)",
       "hi": "बाजरा",
-      "synonyms": ["बाजरा", "बाजरी", "bajra", "bajri", "bajara", "pearl millet", "millet"]
+      "synonyms": [
+        "बाजरा",
+        "बाजरी",
+        "bajra",
+        "bajri",
+        "bajara",
+        "pearl millet",
+        "millet"
+      ]
     },
     {
       "canonical": "Jowar(Sorghum)",
       "hi": "ज्वार",
-      "synonyms": ["ज्वार", "जवार", "ज्वारी", "jowar", "jwar", "jwari", "jowari", "sorghum"]
+      "synonyms": [
+        "ज्वार",
+        "जवार",
+        "ज्वारी",
+        "jowar",
+        "jwar",
+        "jwari",
+        "jowari",
+        "sorghum"
+      ]
     },
     {
       "canonical": "Ginger(Green)",
       "hi": "अदरक",
-      "synonyms": ["अदरक", "आदरक", "आले", "adrak", "aadrak", "aale", "ginger"]
+      "synonyms": [
+        "अदरक",
+        "आदरक",
+        "आले",
+        "adrak",
+        "aadrak",
+        "aale",
+        "ginger"
+      ]
     },
     {
       "canonical": "Bhindi(Ladies Finger)",
       "hi": "भिंडी",
-      "synonyms": ["भिंडी", "भेंडी", "bhindi", "bhendi", "lady finger", "ladyfinger", "ladies finger", "okra"]
+      "synonyms": [
+        "भिंडी",
+        "भेंडी",
+        "bhindi",
+        "bhendi",
+        "lady finger",
+        "ladyfinger",
+        "ladies finger",
+        "okra"
+      ]
     },
     {
       "canonical": "Bottle gourd",
       "hi": "लौकी",
-      "synonyms": ["लौकी", "लौकि", "दूधी", "घिया", "lauki", "louki", "dudhi", "ghiya", "bottle gourd"]
+      "synonyms": [
+        "लौकी",
+        "लौकि",
+        "दूधी",
+        "घिया",
+        "lauki",
+        "louki",
+        "dudhi",
+        "ghiya",
+        "bottle gourd"
+      ]
     },
     {
       "canonical": "Carrot",
       "hi": "गाजर",
-      "synonyms": ["गाजर", "गाजार", "gajar", "gaajar", "carrot"]
+      "synonyms": [
+        "गाजर",
+        "गाजार",
+        "gajar",
+        "gaajar",
+        "carrot"
+      ]
     },
     {
       "canonical": "Lemon",
       "hi": "नींबू",
-      "synonyms": ["नींबू", "निम्बू", "लिंबू", "nimbu", "neembu", "limbu", "lemon", "lime"]
+      "synonyms": [
+        "नींबू",
+        "निम्बू",
+        "लिंबू",
+        "nimbu",
+        "neembu",
+        "limbu",
+        "lemon",
+        "lime"
+      ]
     },
     {
       "canonical": "Cucumbar(Kheera)",
       "hi": "खीरा",
-      "synonyms": ["खीरा", "ककड़ी", "काकडी", "kheera", "khira", "kakdi", "cucumber"]
+      "synonyms": [
+        "खीरा",
+        "ककड़ी",
+        "काकडी",
+        "kheera",
+        "khira",
+        "kakdi",
+        "cucumber"
+      ]
     },
     {
       "canonical": "Papaya",
       "hi": "पपीता",
-      "synonyms": ["पपीता", "पपइया", "papita", "papaya"]
+      "synonyms": [
+        "पपीता",
+        "पपइया",
+        "papita",
+        "papaya"
+      ]
     },
     {
       "canonical": "Coconut",
       "hi": "नारियल",
-      "synonyms": ["नारियल", "नारळ", "nariyal", "naral", "coconut"]
+      "synonyms": [
+        "नारियल",
+        "नारळ",
+        "nariyal",
+        "naral",
+        "coconut"
+      ]
     },
     {
       "canonical": "Bitter gourd",
       "hi": "करेला",
-      "synonyms": ["करेला", "कारले", "karela", "karle", "bitter gourd", "bittergourd"]
+      "synonyms": [
+        "करेला",
+        "कारले",
+        "karela",
+        "karle",
+        "bitter gourd",
+        "bittergourd"
+      ]
     },
     {
       "canonical": "Green Peas",
       "hi": "मटर",
-      "synonyms": ["मटर", "मटार", "matar", "mattar", "green peas", "peas"]
+      "synonyms": [
+        "मटर",
+        "मटार",
+        "matar",
+        "mattar",
+        "green peas",
+        "peas"
+      ]
     },
     {
       "canonical": "Sweet Potato",
       "hi": "शकरकंद",
-      "synonyms": ["शकरकंद", "शकरकंदी", "रताळे", "shakarkand", "shakarkandi", "ratale", "sweet potato"]
+      "synonyms": [
+        "शकरकंद",
+        "शकरकंदी",
+        "रताळे",
+        "shakarkand",
+        "shakarkandi",
+        "ratale",
+        "sweet potato"
+      ]
     },
     {
       "canonical": "Coriander(Leaves)",
       "hi": "धनिया",
-      "synonyms": ["धनिया", "धनिये", "कोथिंबीर", "dhaniya", "dhania", "kothimbir", "coriander", "cilantro"]
+      "synonyms": [
+        "धनिया",
+        "धनिये",
+        "कोथिंबीर",
+        "dhaniya",
+        "dhania",
+        "kothimbir",
+        "coriander",
+        "cilantro"
+      ]
     },
     {
       "canonical": "Spinach",
       "hi": "पालक",
-      "synonyms": ["पालक", "palak", "spinach"]
+      "synonyms": [
+        "पालक",
+        "palak",
+        "spinach"
+      ]
     },
     {
       "canonical": "Pomegranate",
       "hi": "अनार",
-      "synonyms": ["अनार", "डाळिंब", "anar", "anaar", "dalimb", "pomegranate"]
+      "synonyms": [
+        "अनार",
+        "डाळिंब",
+        "anar",
+        "anaar",
+        "dalimb",
+        "pomegranate"
+      ]
     },
     {
       "canonical": "Grapes",
       "hi": "अंगूर",
-      "synonyms": ["अंगूर", "अंगुर", "द्राक्ष", "angur", "angoor", "draksha", "grapes"]
+      "synonyms": [
+        "अंगूर",
+        "अंगुर",
+        "द्राक्ष",
+        "angur",
+        "angoor",
+        "draksha",
+        "grapes"
+      ]
     },
     {
       "canonical": "Mango",
       "hi": "आम",
-      "synonyms": ["आम", "आंबा", "aam", "amba", "mango"]
+      "synonyms": [
+        "आम",
+        "आंबा",
+        "aam",
+        "amba",
+        "mango"
+      ]
     }
-  ]
+  ],
+  "_sttNote": "Some synonyms are mishearings, not words: speech recognition confuses close pairs, and the alternative is telling a caller their crop does not exist. Verified against real Sarvam transcripts on 2026-11-28 — 'प्याज़' (onion) came back as 'प्यास' (thirst)."
 }
