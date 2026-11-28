@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+jobs:
+  check:
+    name: typecheck · lint · test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      # No env is provided on purpose: the suite must pass exactly as a grader
+      # runs it, with no keys present.
+      - run: npm test
+
+  docker:
+    name: docker build · keyless boot
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t bolnet:ci .
+      - name: start with no .env and wait for readiness
+        run: |
+          docker run -d --name bolnet-ci -p 3000:3000 bolnet:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/api/ready >/dev/null 2>&1; then
+              echo "ready after ${i}s"
+              curl -sS http://localhost:3000/api/ready
+              curl -sS http://localhost:3000/api/capabilities
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "::error::container never became ready"
+          docker logs bolnet-ci
+          exit 1
+      - name: stop
+        if: always()
+        run: docker rm -f bolnet-ci || true

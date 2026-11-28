@@ -1,11 +1,29 @@
 services:
   app:
     build: .
-    ports: ["3000:3000"]
+    ports: ['3000:3000']
     env_file:
+      # Must start with no .env at all — that is a hackathon rule, and the app
+      # is built so a missing key disables a feature instead of failing a boot.
       - path: .env
-        required: false   # must start with no .env
+        required: false
+    volumes:
+      # Stored prices survive restarts, so a container that comes back up can
+      # still answer from last-known-good data.
+      - bolnet-data:/app/var
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/api/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
       interval: 10s
+      timeout: 3s
+      start_period: 15s
       retries: 5
+
+volumes:
+  bolnet-data:

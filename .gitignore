@@ -3,3 +3,10 @@ dist/
 .env
 *.log
 .DS_Store
+
+# SQLite store — rebuilt from the seed and refreshed from upstream.
+var/
+
+# Bulk CSV exports used to build the seed are too large to commit; the seed
+# they produce (data/seed.json) is committed instead.
+data/raw/

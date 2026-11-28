@@ -1,0 +1,10 @@
+node_modules
+dist
+var
+.git
+.github
+.env
+*.log
+.DS_Store
+data/raw
+docs
