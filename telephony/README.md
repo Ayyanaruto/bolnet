@@ -6,13 +6,28 @@ call — its own speech recognition, LLM and text-to-speech run the conversation
 price.
 
 ```
-caller ──dials──▶ Sarvam voice agent ──POST /api/tools/mandi-price──▶ Bolnet
+caller ──dials──▶ Sarvam voice agent ──POST /api/tools/mandi-price─────▶ Bolnet
+                        │             ──POST /api/tools/crops-at-mandi─▶
+                        │             ──POST /api/tools/markets-for-crop▶
                         │                                               │
                         └────────── speaks `speak` verbatim ◀───────────┘
 ```
 
-The tool returns a finished Devanagari sentence in `speak`, and the agent is
-instructed to say it exactly as given. That is what makes the phone and the web
+There are three tools because a caller arrives in three different states, and
+collapsing them would make the agent guess which question was asked:
+
+| The caller has | Tool | Answers |
+|---|---|---|
+| a crop and a mandi | `mandi_price` | the price |
+| a mandi only | `crops_at_mandi` | what that mandi has |
+| a crop, or only a region | `markets_for_crop` | which mandis have it, and for how much |
+
+The last two were each added after a recorded call failed without them. Most
+callers cannot name a mandi, so `mandi_price` alone leaves the commonest caller
+with no way in.
+
+Every one of them returns a finished Devanagari sentence in `speak`, and the
+agent is instructed to say it exactly as given. That is what makes the phone and the web
 agree word for word: both call the same resolver, the same data tiers and the
 same answer builder. `src/server/tools/mandiPrice.test.ts` pins the two
 together by comparing the strings.
@@ -30,8 +45,8 @@ together by comparing the strings.
 ## Files
 
 - `agent-config.json` — the committed agent: variables, language, voice,
-  intro, silence nudges, voicemail, call goal, and the API tool definition.
-  Secrets removed.
+  intro, silence nudges, voicemail, call goal, and the three API tool
+  definitions. Secrets removed.
 - `agent-prompt.md` — the agent's instructions, exactly as committed.
 - `deployment.json` — which number reaches which agent version.
 
@@ -39,15 +54,26 @@ together by comparing the strings.
 
 The agent was built through the Sarvam Voice Agents MCP
 (`claude mcp add --transport http sarvam-voice-agents https://mcp.sarvam.ai/voice-agents`),
-in the order its playbook requires: variables, then the tool, then the prompt
-in three stages, then voicemail, nudges and the call goal, then commit, then
-the inbound deployment.
+in the order its playbook requires: variables, then the tools, then the prompt
+in stages, then voicemail, nudges and the call goal, then commit, then the
+inbound deployment. Later edits went in as `prompt_edits` rather than as a
+rewrite, so each change to a long prompt stayed reviewable on its own.
 
 One step cannot be done over the API. Sarvam refuses to store a fixed
 credential in a tool's headers — a deliberate and correct restriction — so the
-bearer token is held as a workspace secret and attached to the `mandi_price`
-tool in the console. Until it is attached, the endpoint answers 401 and the
-caller hears the tool's failure line.
+bearer token is held as a workspace secret and attached to each tool in the
+console. The MCP API will only attach a credential to a URL on its own
+allow-list, which contained `mandi-price` and nothing else, so the two tools
+added later had to be given theirs by hand. Until a tool has it, its endpoint
+answers 401 — and the agent does not say the failure line, it improvises
+around the gap, which on one call became "पुणे मंडी की list अभी नहीं मिल पाई"
+while the data sat in the store. Check `auth` is present on all three before
+trusting a call.
+
+The inbound call-end webhook is the exception that stays unauthenticated:
+Sarvam's webhook config takes a URL and metadata with no credential field, so
+that one POST arrives without a bearer and the endpoint answers 401. It carries
+only call length and outcome, and nothing on the call depends on it.
 
 ## The failure line
 
@@ -55,9 +81,19 @@ If the lookup fails or times out, the agent says:
 
 > माफ़ कीजिए, अभी भाव नहीं मिल पाया। थोड़ी देर में फिर कोशिश कीजिए।
 
-The tool's timeout is 8 seconds. The endpoint answers inside a 3 second budget
-(cache and store first, a live upstream call only if the remaining budget could
-finish one), so this line should be rare.
+The tool's timeout is 8 seconds and the endpoint answers inside a 3 second
+budget: cache and store first, and a live upstream call only when the remaining
+budget could finish one.
+
+That budget is a deadline now, not an estimate. It used to decide only whether
+a live call was *started*, and then waited on it indefinitely — and the
+upstream client retries three times behind its own 8 second timeout, so a 3
+second budget could run for 25. Two calls in one recorded conversation took
+9.1s and 16.9s, both on the caller's first question, and because Sarvam gives
+up at 8 seconds the caller heard neither a price nor the failure line. They
+heard nothing at all, twice, and said "हेलो?" into the silence. The fetch is
+now abandoned at the deadline — left running, so it still warms the store for
+the next caller — and the store answers immediately.
 
 ## Privacy
 

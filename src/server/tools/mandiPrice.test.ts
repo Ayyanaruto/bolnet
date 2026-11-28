@@ -452,3 +452,31 @@ describe('status: markets_here — where is this crop being sold', () => {
     expect(result.status).toBe('not_found');
   });
 });
+
+describe('a list must tell its mandis apart', () => {
+  /**
+   * Khed(Chakan), Pune(Moshi) and Pune(Pimpri) all read as "Pune" once the
+   * sub-yard qualifier is dropped — which is correct for a mandi the caller
+   * named, and wrong in a list. Production announced "Pune में 4,300" for
+   * onion (really Pune(Pimpri)) while a lookup for Pune reported none at all.
+   */
+  const punes = [
+    makeRecord({ market: 'Pune(Moshi)', district: 'Pune', commodity: 'Onion', modalPrice: 2600, source: 'seed' }),
+    makeRecord({ market: 'Pune(Pimpri)', district: 'Pune', commodity: 'Onion', modalPrice: 4300, source: 'seed' }),
+    makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Tomato', modalPrice: 1500, source: 'seed' }),
+  ];
+
+  it('restores the qualifier when two mandis would read alike', async () => {
+    const result = await tool(punes).marketsForCrop({ commodity: 'प्याज़' });
+
+    expect(result.status).toBe('markets_here');
+    expect(result.speak).toContain('Pune Pimpri में 4,300');
+    expect(result.speak).toContain('Pune Moshi में 2,600');
+  });
+
+  it('leaves a name alone when nothing collides with it', async () => {
+    const result = await tool().marketsForCrop({ commodity: 'प्याज़', region: 'नासिक' });
+    expect(result.speak).toContain('Lasalgaon में');
+    expect(result.speak).not.toContain('Lasalgaon Vinchur');
+  });
+});

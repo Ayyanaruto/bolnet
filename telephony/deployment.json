@@ -4,18 +4,20 @@
   "name": "Bolnet inbound",
   "status": "active",
   "app_id": "Bolnet-Mand-7b8a3579-2a04",
-  "app_version": 1,
-  "channel_direction": "inbound",
+  "app_version": 3,
+  "channel_direction": "inbound_outbound",
   "availability": "24/7",
   "connection_configs": [
     {
       "connection_id": "07d67272-43-5431c9a9-6976",
       "channel_provider": "vobiz",
-      "phone_numbers": ["+918064278602"]
+      "phone_numbers": [
+        "+918064278602"
+      ]
     }
   ],
   "webhook_config": {
-    "_comment": "Anonymised call statistics only: length and outcome. The caller's number is never sent to the app.",
+    "_comment": "Anonymised call statistics only: length and outcome. The caller's number is never sent to the app. Sarvam's webhook config takes a URL and metadata with no credential field, so this one call arrives unauthenticated and the endpoint answers 401 until that is reconciled; nothing on the call depends on it.",
     "url": "https://bolnet-production.up.railway.app/api/tools/call-end"
   }
 }
