@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.js';
 import { createLogger } from './logger.js';
 import { Readiness } from './readiness.js';
-import { buildApp, capabilitiesFromConfig } from './app.js';
+import { buildApp } from './app.js';
+import { buildDataLayer } from './dataLayer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -39,21 +40,23 @@ async function main(): Promise<void> {
   }
 
   const readiness = new Readiness();
-  // Phase 1 has no data layer yet; later phases register store, seed and index
-  // checks here. Nothing is reported ready that was not actually checked.
   readiness.register('server', () => ({ name: 'server', ok: true }));
+
+  // Opens the database, seeds it if empty, builds the dictionary, and starts
+  // the refresher when a key is configured.
+  const data = buildDataLayer({ config, logger, readiness });
 
   const app = await buildApp({
     config,
     logger,
     readiness,
-    getCapabilities: () => capabilitiesFromConfig(config),
+    getCapabilities: data.getCapabilities,
     // In the built image the server sits at dist/server/, the client at
     // dist/client/ — resolve relative to this file rather than the cwd.
     clientDir: path.resolve(__dirname, '../client'),
   });
 
-  const shutdownHooks: Array<() => Promise<void> | void> = [];
+  const shutdownHooks: Array<() => Promise<void> | void> = [() => data.shutdown()];
 
   let shuttingDown = false;
   const shutdown = async (signal: string): Promise<void> => {

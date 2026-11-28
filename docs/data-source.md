@@ -38,22 +38,54 @@ which must be parsed to ISO `YYYY-MM-DD`.
 1. **Single-day snapshot, no history.** All 10,054 records carry today's `arrival_date`.
    The resource is overwritten daily (`updated_date` was 07:00 IST today). History only
    exists if *we* accumulate it — which is exactly what `PriceStore` is for.
-2. **Date filters are silently ignored.** `filters[arrival_date]=27/11/2026` returned
-   `total=10054` — the *unfiltered* total, not an error and not an empty set. Keyword
-   filters (`state`, `market`, `commodity`) *do* apply (a nonsense market gives
-   `total=0`). Therefore: **never trust a filter to have been applied** — validate that
-   returned rows actually match the requested market/commodity before serving them.
-3. **Market names are dirty.** Trailing spaces and inconsistent `APMC` placement:
+2. **Filters are tokenised OR matches, not exact matches.** This is the single most
+   dangerous behaviour in this API, and it is not documented upstream.
+
+   `filters[market]=APMC Pune` returns **2,354 rows from 153 different markets across
+   7 states** — `Fatehabad APMC` (Haryana), `Morbi APMC` (Gujarat),
+   `Ramanagara APMC` (Karnataka) — because every one of them shares the token `APMC`.
+   The *first* row returned is `Pune(Moshi)`, not `APMC Pune`. Matching is also
+   case-insensitive and ignores trailing spaces (`apmc pune` returns the same 2,354).
+
+   A naive reading of `records[0]` would therefore speak a Gujarat price to a farmer
+   asking about Pune, in Hindi, with an official-sounding date. Multi-token commodity
+   names have the same hazard: `Bengal Gram(Gram)(Whole)` shares tokens with
+   `Black Gram(Urd Beans)(Whole)`.
+
+   Consequences, all load-bearing:
+   - **Never filter by market upstream.** Filter by `commodity` (+ `state` when known),
+     which narrows Onion in Maharashtra to 5 rows, then match the market in our own code.
+   - **Re-filter every response client-side** against the normalised request and serve
+     only exact normalised matches. This is enforced in `datagov.ts` and tested.
+   - A single-token miss *is* trustworthy: `filters[market]=Lasalgaon` returning 0 means
+     no market anywhere contains that token.
+
+3. **Date filters are silently ignored.** `filters[arrival_date]=27/11/2026` returned
+   `total=10054` — the *unfiltered* total, not an error and not an empty set. Date
+   narrowing must happen in our own code too.
+4. **Market names are dirty.** Trailing spaces and inconsistent `APMC` placement:
    `'APMC Shrirampur '`, `'APMC  Chimur'`, `'Pune(Moshi) '`, `'Santhamaguluru APMC'`.
-   Trim, collapse whitespace, and strip/ignore the `APMC` token when fuzzy matching.
-4. **Prices are not reliably ₹/quintal.** ~10 in 5,000 rows are implausible:
+   Trim, collapse whitespace, and ignore the `APMC` token when matching.
+5. **Prices are not reliably ₹/quintal.** ~10 in 5,000 rows are implausible:
    Potato at `0.12`, Green Chilli at `0.01`, Onion at `15`. These are upstream errors.
    Speaking them to a farmer would be actively harmful, so rows failing a plausibility
    check are skipped and counted, never spoken.
-5. **Numeric types vary** — `modal_price` arrives as both `int` and `float`. Coerce.
-6. **Commodity names are verbose** — e.g. `Paddy(Fine/Superfine/Grade A)`. The synonym
-   dictionary maps to these exact canonical strings.
-7. **Coverage is thin and skewed.** Today: 24 states, ~1,360 distinct markets, but
+
+   What *is* reliable: across 3,000 sampled rows, `min <= modal <= max` held every time
+   and no `modal` was `<= 0`. So internal consistency is a usable validity signal, and a
+   row that violates it is genuinely corrupt. The implausible rows above are internally
+   consistent (all three fields tiny), so a floor on the absolute value is needed too.
+   No *upper* bound is safe: cardamom legitimately trades near ₹2–3 lakh/quintal.
+6. **Numeric types vary** — `modal_price` arrives as both `int` and `float`. Coerce.
+7. **Commodity names are verbose, and exact strings matter** (142 distinct today).
+   Verified spellings for the crops the dictionary needs:
+   `Onion`, `Tomato`, `Potato`, `Wheat`, `Soyabean`, `Cotton`, `Garlic`, `Green Chilli`,
+   `Maize`, `Banana`, `Brinjal`, `Cabbage`, `Turmeric`, `Dry Chillies`, `Sweet Potato`,
+   `Bengal Gram(Gram)(Whole)`, `Red gram/Arhar/Tur(whole)`,
+   `Black Gram(Urd Beans)(Whole)`, `Paddy(Common)`, `Paddy(Basmati)`,
+   `Paddy(Fine/Superfine/Grade A)`.
+   Note `Soyabean` (not "Soybean") and the lowercase `gram` in `Red gram/Arhar/...`.
+8. **Coverage is thin and skewed.** Today: 24 states, ~1,360 distinct markets, but
    Tamil Nadu alone was 3,418 of 5,000 sampled rows while **Maharashtra had 141 total**.
 
 ## Open blocker: the demo script's mandis are not in live data
