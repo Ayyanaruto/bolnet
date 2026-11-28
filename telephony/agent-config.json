@@ -1,0 +1,108 @@
+{
+  "_comment": "Exported from the Sarvam Voice Agents platform on 2026-11-28, secrets removed. The bearer credential is a workspace secret named 'bolnet-tool-token' and is attached to the mandi_price tool in the Sarvam console; it is deliberately absent here. The prompt lives in agent-prompt.md because it is long and reviewed as prose.",
+  "app_id": "Bolnet-Mand-7b8a3579-2a04",
+  "app_name": "Bolnet Mandi Price Line",
+  "committed_version": 1,
+  "channel_type": "v2v",
+
+  "language_config": {
+    "_comment": "Hindi only, deliberately. Sarvam switches language when more than one is configured, and a caller who says one English word (an amount, a crop name) would otherwise be answered in English for the rest of the call.",
+    "initial_language_name": "Hindi",
+    "supported_languages": ["Hindi"]
+  },
+
+  "text_to_speech_config": {
+    "_comment": "Aparna, a warm Hindi-first voice tuned for support calls. Pace is slightly under 1.0 because the content is numbers heard once on a feature phone.",
+    "config_version": "2.0",
+    "internal_id": "01a0cf16-8d27-75e7-a4f8-f71f57f86443",
+    "voice_display_name": "Aparna - Support Agent",
+    "speech_settings": { "pace": 0.95 }
+  },
+
+  "intro_message_config": {
+    "_comment": "The brief's exact opening line, kept word for word.",
+    "audio": "नमस्ते, मैं बोलनेट हूँ। किस फसल का भाव जानना है, और किस मंडी का?"
+  },
+
+  "agent_variables": {
+    "last_market": {
+      "_comment": "Filled by the tool from its own response and sent back as previousMarket on the next lookup. This is what lets the phone compare two mandis, and what makes a repeated village name resolve to the district already under discussion.",
+      "type": "string",
+      "needs_initial_value": false
+    },
+    "call_outcome": {
+      "_comment": "Classified from the transcript after the call. Drives the call goal below.",
+      "type": "enum",
+      "one_of": ["price_given", "no_price_available", "not_understood"],
+      "needs_initial_value": false,
+      "update_post_interaction": true,
+      "post_interaction_prompt": "From the whole conversation, classify the outcome. price_given = the caller was told a mandi price for a crop. no_price_available = the crop and the mandi were understood but no price existed for that pair. not_understood = the crop or the mandi was never established. If the caller hung up before any of these, leave it empty."
+    }
+  },
+
+  "evaluation_config": {
+    "_comment": "A call counts as successful only when a real price reached the caller.",
+    "criteria": [
+      {
+        "name": "Call Goal",
+        "type": "rule_based",
+        "config": {
+          "logic": "AND",
+          "conditions": [
+            { "variable": "call_outcome", "operator": "equals", "value": "price_given" }
+          ]
+        }
+      }
+    ]
+  },
+
+  "api_tool": {
+    "name": "mandi_price",
+    "call_reference": "call tool:mandi_price",
+    "description": "Looks up the official government mandi price for one crop at one mandi, from data.gov.in Agmarknet data. Returns a complete Hindi sentence that is spoken to the caller exactly as given. Call this once the caller has named both a crop and a mandi.",
+    "url": "https://bolnet-production.up.railway.app/api/tools/mandi-price",
+    "method": "POST",
+    "lifecycle": "run",
+    "timeout_seconds": 8,
+    "auth": {
+      "_comment": "Bearer, held as the workspace secret 'bolnet-tool-token' and attached in the console. Sarvam refuses a fixed credential in a header, which is why it cannot be set over the API.",
+      "type": "bearer",
+      "secret_name": "bolnet-tool-token"
+    },
+    "headers": { "content-type": "application/json" },
+    "body": {
+      "commodity": {
+        "type": "llm_prompt",
+        "required": true,
+        "description": "The crop the caller named, in the caller's own words and script, exactly as spoken. For example प्याज़, कांदा, टमाटर, गेहूं, or onion. Do not translate it and do not correct it."
+      },
+      "market": {
+        "type": "llm_prompt",
+        "required": true,
+        "description": "The mandi or market the caller named, in the caller's own words and script, exactly as spoken. For example लासलगाँव, पुणे, or Lasalgaon. Do not translate it and do not correct it."
+      },
+      "previousMarket": { "type": "agent_variable", "variable_name": "last_market" }
+    },
+    "resp_template": "{{speak}}",
+    "on_failure": "माफ़ कीजिए, अभी भाव नहीं मिल पाया। थोड़ी देर में फिर कोशिश कीजिए।",
+    "save_to_variables": [
+      { "response_path": "record.market", "variable_name": "last_market" }
+    ]
+  },
+
+  "silence_nudges": {
+    "_comment": "Authored in English; Sarvam generates the Hindi on save.",
+    "enabled": true,
+    "end_call_after_nudges": true,
+    "nudges": [
+      { "timeout_seconds": 7, "message": "Still here. Which crop and which mandi is the price wanted for?" },
+      { "timeout_seconds": 12, "message": "Nothing is coming through. The crop and the mandi name can be said again." },
+      { "timeout_seconds": 20, "message": "The line seems quiet, so this call is being ended. Please call again for a mandi price." }
+    ]
+  },
+
+  "voicemail": {
+    "enabled": true,
+    "message": "This is Bolnet, the government mandi price line. Prices for any crop at any mandi can be heard by calling this number back."
+  }
+}
