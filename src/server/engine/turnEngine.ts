@@ -22,7 +22,7 @@ import type {
 import type { PriceService } from '../core/priceService.js';
 import type { CommodityDictionary } from '../nlu/commodities.js';
 import type { MarketIndex } from '../nlu/markets.js';
-import type { RuleParser } from '../nlu/parser.js';
+import type { ConversationParser } from '../nlu/parser.js';
 import type { SessionStore } from '../session/store.js';
 import type { PriceStore } from '../sources/store.js';
 import { AnswerBuilder } from '../answer/builder.js';
@@ -42,7 +42,7 @@ export interface TurnEngineOptions {
   store: PriceStore;
   dictionary: CommodityDictionary;
   markets: MarketIndex;
-  parser: RuleParser;
+  parser: ConversationParser;
   sessions: SessionStore;
   logger: Logger;
   /** Emits progress for the "what Bolnet is doing" panel. */
@@ -91,7 +91,9 @@ export class TurnEngine {
       return this.resolveChoice(session, Number(input.keypad));
     }
 
-    const understanding = this.options.parser.parse(heard, {
+    // Awaited because the LLM-backed parser is async; the rule parser returns
+    // a plain value and awaiting it costs nothing.
+    const understanding = await this.options.parser.parse(heard, {
       awaitingChoice: session.pendingOptions !== undefined,
       lastCommodity: session.lastCommodity,
     });

@@ -53,7 +53,12 @@ const EnvSchema = z.object({
 
   // --- Understanding (optional upgrade over the rule parser) ---
   OPENAI_API_KEY: z.string().min(8).optional(),
-  OPENAI_MODEL: z.string().default('gpt-4o-mini'),
+  /**
+   * Default chosen by measuring this exact task rather than by reputation:
+   * gpt-5.4-mini answered a real Hindi utterance in 1.16s against
+   * gpt-5.4-nano's 2.47s and gpt-4o-mini's 1.67s, all three correct.
+   */
+  OPENAI_MODEL: z.string().default('gpt-5.4-mini'),
 
   // --- Voice (optional upgrade over browser speech) ---
   SARVAM_API_KEY: z.string().min(8).optional(),

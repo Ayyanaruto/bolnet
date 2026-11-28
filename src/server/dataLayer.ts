@@ -20,7 +20,9 @@ import { loadSeedIfEmpty, type SeedLoadResult } from './sources/seed.js';
 import { PriceService } from './core/priceService.js';
 import { CommodityDictionary, loadCommodityDictionary } from './nlu/commodities.js';
 import { MarketIndex } from './nlu/markets.js';
-import { RuleParser } from './nlu/parser.js';
+import { RuleParser, type ConversationParser } from './nlu/parser.js';
+import { HybridParser } from './nlu/hybridParser.js';
+import { OpenAiProvider } from './nlu/llm/openai.js';
 import { MemorySessionStore, type SessionStore } from './session/store.js';
 import { TurnEngine } from './engine/turnEngine.js';
 import { EventHub } from './events.js';
@@ -37,7 +39,9 @@ export interface DataLayer {
   service: PriceService;
   dictionary: CommodityDictionary;
   markets: MarketIndex;
-  parser: RuleParser;
+  parser: ConversationParser;
+  /** True only when the LLM path is actually wired, not merely keyed. */
+  llmActive: boolean;
   sessions: SessionStore;
   engine: TurnEngine;
   events: EventHub;
@@ -110,7 +114,31 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
   // Built from the store, so markets that first appear in a live refresh
   // become matchable without a code change.
   const markets = new MarketIndex(store.listMarkets());
-  const parser = new RuleParser(dictionary);
+  const rules = new RuleParser(dictionary);
+
+  // Understanding upgrades when a key is present, and degrades silently when
+  // the model is slow or unavailable: the rule parse is computed every time
+  // and is the floor the answer cannot drop below.
+  const llm =
+    config.OPENAI_API_KEY === undefined
+      ? undefined
+      : new OpenAiProvider({
+          apiKey: config.OPENAI_API_KEY,
+          model: config.OPENAI_MODEL,
+          logger,
+        });
+
+  const parser: ConversationParser =
+    llm === undefined
+      ? rules
+      : new HybridParser({
+          rules,
+          llm,
+          dictionary,
+          logger,
+          onDecision: (path) => metrics.nluPath.inc({ path }),
+        });
+
   const sessions = new MemorySessionStore();
   const events = new EventHub();
 
@@ -207,7 +235,9 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     const stats = store.stats();
     return {
       voice: config.SARVAM_API_KEY ? 'sarvam' : 'browser',
-      nlu: config.OPENAI_API_KEY ? 'openai' : 'rules',
+      // Reports what is actually wired, not merely what a key implies. An
+      // unimplemented provider must never show as active.
+      nlu: llm !== undefined ? 'openai' : 'rules',
       // What the next answer would most likely come from.
       data: live === undefined ? (stats.predominantSource ?? 'seed') : 'live',
       breaker: breaker.state,
@@ -234,6 +264,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
       crops: dictionary.entries.length,
       marketIndex: markets.size,
       sarvamVoice: sarvam !== undefined,
+      llm: llm === undefined ? 'rules' : config.OPENAI_MODEL,
     },
     'data layer ready',
   );
@@ -244,6 +275,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
     dictionary,
     markets,
     parser,
+    llmActive: llm !== undefined,
     sessions,
     engine,
     events,

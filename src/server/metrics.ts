@@ -27,6 +27,9 @@ export class Metrics {
   /** Breaker state as a number, because Prometheus has no enum. */
   readonly breakerState: Gauge<string>;
 
+  /** Which understanding path answered: the model or the rules. */
+  readonly nluPath: Counter<'path'>;
+
   /** Rows dropped before anyone could hear them, by reason. */
   readonly rowsRejected: Counter<'reason'>;
 
@@ -74,6 +77,13 @@ export class Metrics {
     this.breakerState = new Gauge({
       name: 'bolnet_breaker_state',
       help: 'Circuit breaker: 0 closed, 1 half-open, 2 open',
+      registers: [this.registry],
+    });
+
+    this.nluPath = new Counter({
+      name: 'bolnet_nlu_path_total',
+      help: 'Which parser produced the reading: llm or rules',
+      labelNames: ['path'],
       registers: [this.registry],
     });
 

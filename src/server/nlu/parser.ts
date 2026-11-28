@@ -338,6 +338,42 @@ const ORDINALS: Record<string, number> = {
  */
 const FOLLOWUP_HINTS = [/^aur\b/, /^ani\b/, /^and\b/, /\bwaha\b/, /\bvaha\b/];
 
+/**
+ * Removes the scaffolding words from a phrase, leaving the name behind.
+ *
+ * Exported because the LLM path needs exactly this: a model told to omit
+ * "mandi" still returns "लासल गांव मंडी", and the market index would not match
+ * it. Running both paths through one implementation means the two cannot
+ * drift.
+ *
+ * Returns undefined when nothing is left.
+ */
+export function stripScaffolding(phrase: string): string | undefined {
+  const kept: string[] = [];
+  for (const word of clean(phrase).split(/\s+/)) {
+    const trimmed = clean(word);
+    if (trimmed === '') continue;
+
+    const asLatin = matchForms(trimmed).latin;
+    if (asLatin === '' || STOPWORDS.has(asLatin)) continue;
+    if (/^\d+$/.test(asLatin)) continue;
+
+    kept.push(trimmed);
+  }
+  return kept.length === 0 ? undefined : kept.join(' ');
+}
+
+/**
+ * What the engine needs from a parser, whichever one is configured.
+ *
+ * `parse` may be synchronous (the rules) or asynchronous (the LLM-backed
+ * hybrid), so the engine awaits it either way.
+ */
+export interface ConversationParser {
+  parse(text: string, context?: ParserContext): Understanding | Promise<Understanding>;
+  namedKnownCommodity(text: string): boolean;
+}
+
 export interface ParserContext {
   /** Whether a disambiguation menu is currently open, so digits mean a choice. */
   awaitingChoice?: boolean;
