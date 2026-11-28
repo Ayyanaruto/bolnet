@@ -15,7 +15,11 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # --ignore-scripts matches the Dockerfile. better-sqlite3 ships prebuilt
+      # binaries, and npm's implicit node-gyp rebuild would otherwise compile a
+      # binary we already have. Running it the same way here means CI exercises
+      # the shipped prebuild that production actually loads.
+      - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm run lint
       # No env is provided on purpose: the suite must pass exactly as a grader
