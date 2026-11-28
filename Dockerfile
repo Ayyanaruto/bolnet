@@ -1,19 +1,28 @@
-# Debian slim rather than Alpine on purpose: better-sqlite3 ships prebuilt
-# binaries for glibc, so the image builds without a compiler toolchain. (If a
-# future dep does need to compile, add python3/make/g++ to the build stage only
-# — never to the runtime stage.)
+# Debian slim rather than Alpine: better-sqlite3's own runtime loader picks
+# prebuilds/linux-{arch}.node for glibc and linuxmusl-{arch}.node for musl, so
+# either works — but glibc is the better-tested path for Node's own binaries.
+#
+# `--ignore-scripts` is load-bearing, not a micro-optimisation. better-sqlite3
+# ships prebuilt binaries for linux/darwin/win32 on x64 and arm64 inside its
+# npm package, so nothing here needs compiling. npm nevertheless runs
+# `node-gyp rebuild` on it automatically, because of its implicit rule that a
+# package with a binding.gyp and no install script must be built — which fails
+# outright in a slim image with no Python or compiler. Skipping install scripts
+# avoids a build we never wanted; lib/binding.js then resolves the shipped
+# prebuild at require time. The alternative, installing python3/make/g++, would
+# add a toolchain to every build to produce a binary we already have.
 
 # ---- full dependencies, for building ----
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci
+RUN npm ci --ignore-scripts
 
 # ---- production dependencies only ----
 FROM node:22-bookworm-slim AS prod-deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 
 # ---- build client + server ----
 FROM node:22-bookworm-slim AS build
