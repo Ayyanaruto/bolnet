@@ -64,6 +64,12 @@ export const MarketsForCropRequest = z.object({
   commodity: z.string().min(1).max(100),
   /** A state or district the caller named, in their own words. Optional. */
   region: z.string().max(100).optional(),
+  /**
+   * The mandi quoted a moment ago. Used only to pick a state when the caller
+   * named no region, so that "which mandis do you have?" answers near where
+   * the conversation already is.
+   */
+  previousMarket: z.string().max(100).optional(),
 });
 
 export type MarketsForCropRequest = z.infer<typeof MarketsForCropRequest>;
@@ -263,7 +269,17 @@ export class MandiPriceTool {
     // distinguish. Try the narrower one first.
     const spoken = request.region ?? '';
     const district = spoken === '' ? null : markets.findDistrict(spoken);
-    const state = spoken === '' || district !== null ? null : markets.findState(spoken);
+    let state = spoken === '' || district !== null ? null : markets.findState(spoken);
+
+    // With no region named, stay in the state the conversation is already in.
+    // Ordering is by price across everything the store holds, so a bare "which
+    // mandis do you have?" otherwise answered a Maharashtra caller with three
+    // Tamil Nadu retail yards — true, and useless to them.
+    const inherited =
+      district === null && state === null && request.previousMarket !== undefined
+        ? (markets.find(request.previousMarket).best?.state ?? null)
+        : null;
+    if (inherited !== null) state = inherited;
 
     const found = store.marketsWithCommodity(commodity, {
       ...(state === null ? {} : { state }),
@@ -271,7 +287,9 @@ export class MandiPriceTool {
       limit: 5,
     });
 
-    const where = district ?? state ?? undefined;
+    // The inherited state is context rather than something the caller said, so
+    // it is not read back to them as though they had asked for it.
+    const where = district ?? (inherited === null ? state : null) ?? undefined;
 
     if (found.length === 0) {
       return {

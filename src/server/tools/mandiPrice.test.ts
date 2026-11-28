@@ -480,3 +480,52 @@ describe('a list must tell its mandis apart', () => {
     expect(result.speak).not.toContain('Lasalgaon Vinchur');
   });
 });
+
+describe('markets_for_crop stays where the conversation is', () => {
+  /**
+   * Results are ordered by price across everything the store holds, so a bare
+   * "which mandis do you have?" answered a caller who had been discussing
+   * Maharashtra with three Tamil Nadu retail yards. True, and useless to them.
+   */
+  const spread = [
+    makeRecord({ market: 'Lasalgaon(Vinchur)', district: 'Nashik', state: 'Maharashtra', commodity: 'Onion', modalPrice: 2800, source: 'seed' }),
+    makeRecord({ market: 'Khed(Chakan)', district: 'Pune', state: 'Maharashtra', commodity: 'Onion', modalPrice: 3600, source: 'seed' }),
+    makeRecord({ market: 'Kumarapalayam', district: 'Namakkal', state: 'Tamil Nadu', commodity: 'Onion', modalPrice: 8500, source: 'seed' }),
+  ];
+
+  it('prefers the state of the mandi just quoted', async () => {
+    const result = await tool(spread).marketsForCrop({
+      commodity: 'प्याज़',
+      previousMarket: 'लासलगाँव',
+    });
+
+    expect(result.status).toBe('markets_here');
+    expect(result.speak).toContain('Khed');
+    expect(result.speak).toContain('Lasalgaon');
+    expect(result.speak).not.toContain('Kumarapalayam');
+  });
+
+  it('does not read the inherited state back as though it were asked for', async () => {
+    const result = await tool(spread).marketsForCrop({
+      commodity: 'प्याज़',
+      previousMarket: 'लासलगाँव',
+    });
+    // "Maharashtra में प्याज़ का भाव" would claim the caller named the state.
+    expect(result.speak).not.toContain('Maharashtra');
+  });
+
+  it('still answers nationwide when there is no context at all', async () => {
+    const result = await tool(spread).marketsForCrop({ commodity: 'प्याज़' });
+    expect(result.speak).toContain('Kumarapalayam');
+  });
+
+  it('lets a named region override the inherited one', async () => {
+    const result = await tool(spread).marketsForCrop({
+      commodity: 'प्याज़',
+      region: 'तमिलनाडु',
+      previousMarket: 'लासलगाँव',
+    });
+    expect(result.speak).toContain('Kumarapalayam');
+    expect(result.speak).not.toContain('Khed');
+  });
+});
