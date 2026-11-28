@@ -189,6 +189,36 @@ export class AnswerBuilder {
     return `इस मंडी में ${crop} का भाव नहीं मिला। ${marketName(nearby)} में देखूँ?`;
   }
 
+  /**
+   * What this mandi does have, when the crop asked for is not among it.
+   *
+   * Read as a short spoken list rather than a menu: a caller cannot hold ten
+   * crops in their head, so the first few are named and the rest are offered
+   * on request. This turns the commonest dead end on a real call into an
+   * answer.
+   */
+  cropsAvailableHere(market: string, crops: readonly string[]): string {
+    // Crops the dictionary can say in Hindi come first. The rest are real and
+    // askable, but reading "Corriander seed" aloud in a Hindi sentence sounds
+    // like a glitch, so they fall to the end of the list rather than leading it.
+    const speakable = crops.filter((c) => this.dictionary.hindiLabel(c) !== null);
+    const rest = crops.filter((c) => this.dictionary.hindiLabel(c) === null);
+    const ordered = [...speakable, ...rest];
+
+    const named = ordered
+      .slice(0, 4)
+      .map((c) => cropName(c, this.dictionary))
+      .join(', ');
+
+    const more = ordered.length > 4 ? ' और भी कुछ फसलें हैं।' : '';
+    return `${marketName({ market })} में अभी ${named} का भाव है।${more} किसका बताऊँ?`;
+  }
+
+  /** The mandi has nothing at all we can speak for. */
+  nothingAtThisMarket(market: string): string {
+    return `${marketName({ market })} का कोई भाव अभी नहीं मिला। किसी और मंडी का नाम बोलिए।`;
+  }
+
   /** No price for this crop at this mandi, and nowhere nearby either. */
   noDataAtAll(commodity: string): string {
     return `इस मंडी में ${cropName(commodity, this.dictionary)} का भाव नहीं मिला। किसी और मंडी का नाम बोलिए।`;

@@ -139,6 +139,9 @@ export class TurnEngine {
           status: 'need_market',
         });
 
+      case 'list_crops':
+        return this.listCrops(session, understanding.market);
+
       case 'menu_choice':
         return this.resolveChoice(session, understanding.choice ?? 0);
 
@@ -217,7 +220,17 @@ export class TurnEngine {
     }
 
     if (marketWordsIn === undefined) {
-      // Remember the crop so the next utterance can be just a mandi name.
+      // A bare crop inherits the mandi under discussion, the mirror of a bare
+      // mandi inheriting the crop. Without this, a caller who has been
+      // talking about Pune and then says "टमाटर" is asked which mandi they
+      // mean — which, on a real call, is the question that makes the service
+      // feel like a form rather than a conversation.
+      if (session.lastMarket !== undefined) {
+        session.lastCommodity = commodity;
+        return this.quote(session, commodity, session.lastMarket);
+      }
+
+      // Nothing established yet, so the mandi genuinely has to be asked for.
       session.lastCommodity = commodity;
       return this.reply(session, { reply: this.answers.askMarket(), status: 'need_market' });
     }
@@ -278,6 +291,54 @@ export class TurnEngine {
       if (found.best !== null || found.options.length > 0) return true;
     }
     return false;
+  }
+
+  /**
+   * Answers "what does this mandi have?".
+   *
+   * The commonest dead end on a real call: a caller reaches a mandi with no
+   * onion, asks which crops it does carry, and gets told only a named crop
+   * can be looked up. The store already knew the answer.
+   */
+  private async listCrops(
+    session: ReturnType<SessionStore['getOrCreate']>,
+    marketWords: string | undefined,
+  ): Promise<TurnResult> {
+    // The mandi under discussion, unless the caller named another.
+    const market =
+      marketWords === undefined
+        ? session.lastMarket
+        : (this.options.markets.find(marketWords, {
+            preferState: session.lastMarket?.state,
+            preferDistrict: session.lastMarket?.district,
+          }).best ?? session.lastMarket);
+
+    if (market === undefined) {
+      return this.reply(session, {
+        reply: this.answers.askMarket(),
+        status: 'need_market',
+      });
+    }
+
+    const crops = this.options.store.commoditiesAtMarket(market.market, 12);
+    session.lastMarket = market;
+
+    if (crops.length === 0) {
+      return this.reply(session, {
+        reply: this.answers.nothingAtThisMarket(market.market),
+        status: 'no_data',
+      });
+    }
+
+    this.step(session.id, 'fetched', `${market.market}: ${crops.length} crops`);
+    return this.reply(session, {
+      reply: this.answers.cropsAvailableHere(
+        market.market,
+        crops.map((c) => c.commodity),
+      ),
+      status: 'crops_here',
+      options: crops.slice(0, 4).map((c) => c.commodity),
+    });
   }
 
   /** Applies a menu choice, by digit or spoken ordinal. */
@@ -350,13 +411,24 @@ export class TurnEngine {
       if (nearby === undefined) delete session.pendingNearby;
       else session.pendingNearby = nearby;
 
-      return this.reply(session, {
-        reply:
-          nearby === undefined
-            ? this.answers.noDataAtAll(commodity)
-            : this.answers.noDataHereOfferNearby(commodity, nearby),
-        status: 'no_data',
-      });
+      // Naming what this mandi *does* carry beats sending the caller away:
+      // they rang about this market, and a list of real crops here is more
+      // use than a different village.
+      const alsoHere = this.options.store.commoditiesAtMarket(market.market, 6);
+
+      let reply: string;
+      if (nearby !== undefined) {
+        reply = this.answers.noDataHereOfferNearby(commodity, nearby);
+      } else if (alsoHere.length > 0) {
+        reply = this.answers.cropsAvailableHere(
+          market.market,
+          alsoHere.map((c) => c.commodity),
+        );
+      } else {
+        reply = this.answers.noDataAtAll(commodity);
+      }
+
+      return this.reply(session, { reply, status: 'no_data' });
     }
 
     this.step(

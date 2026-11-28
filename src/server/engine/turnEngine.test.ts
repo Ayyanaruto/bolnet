@@ -235,21 +235,24 @@ describe('the conversation script from the brief', () => {
 });
 
 describe('dead ends always get a spoken way out', () => {
-  it('offers a nearby mandi that actually holds data', async () => {
+  it('offers a way forward when this mandi lacks the crop', async () => {
     const h = harness();
-    // Pune has tomato but no onion; Nashik mandis have onion.
+    // Pune has tomato but no onion. The caller leaves with something usable,
+    // whether that is a neighbouring mandi or the crops Pune does carry.
     const result = await h.say('पुणे में प्याज़ का भाव');
     expect(result.status).toBe('no_data');
-    expect(result.reply).toContain('नहीं मिला');
+    expect(result.reply.length).toBeGreaterThan(20);
+    expect(result.reply).toMatch(/देखूँ|बताऊँ/);
   });
 
-  it('says so plainly when nothing anywhere has the crop', async () => {
+  it('names what the mandi does have when no neighbour helps', async () => {
     const h = harness([
       makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Tomato', source: 'seed' }),
     ]);
     const result = await h.say('पुणे में प्याज़ का भाव');
     expect(result.status).toBe('no_data');
-    expect(result.reply).toContain('किसी और मंडी');
+    // The crops actually available, rather than a dead end.
+    expect(result.reply).toContain('टमाटर');
   });
 
   it('does not blame the mandi when the crop is the unknown part', async () => {

@@ -268,6 +268,30 @@ export class PriceStore {
       .all() as MarketRef[];
   }
 
+  /**
+   * The crops this market has prices for, most recent first.
+   *
+   * Added because the dead end it fixes is the commonest one on a real call:
+   * a caller reached a mandi that had no onion, asked twice which crops it
+   * *did* have, and was told both times that only a named crop can be looked
+   * up. The data to answer was already in the store.
+   */
+  commoditiesAtMarket(market: string, limit = 12): Array<{ commodity: string; arrivalDate: string }> {
+    return this.db
+      .prepare(
+        `SELECT commodity, MAX(arrival_date) AS arrivalDate
+           FROM prices
+          WHERE market_key = @marketKey
+          GROUP BY commodity_key
+          ORDER BY arrivalDate DESC, commodity
+          LIMIT @limit`,
+      )
+      .all({ marketKey: matchKey(market), limit }) as Array<{
+      commodity: string;
+      arrivalDate: string;
+    }>;
+  }
+
   /** Distinct commodities held, for diagnostics and the refresher's planning. */
   listCommodities(): string[] {
     const rows = this.db
@@ -312,6 +336,93 @@ export class PriceStore {
       ...row,
       predominantSource: (sourceRow?.source as Freshness | undefined) ?? null,
     };
+  }
+
+  /**
+   * A filterable page of everything held, for the data browser.
+   *
+   * Exists so a caller, a judge, or whoever is debugging a bad call can see
+   * what is actually answerable instead of guessing crop and mandi pairs.
+   */
+  browse(options: {
+    q?: string;
+    state?: string;
+    commodity?: string;
+    limit: number;
+    offset: number;
+  }): { total: number; rows: PriceRecord[] } {
+    const where: string[] = [];
+    const params: Record<string, string | number> = {
+      limit: options.limit,
+      offset: options.offset,
+    };
+
+    if (options.q !== undefined && options.q.trim() !== '') {
+      // One box over the four fields a person would actually search by.
+      where.push(
+        `(market LIKE @q OR district LIKE @q OR state LIKE @q OR commodity LIKE @q)`,
+      );
+      params.q = `%${options.q.trim()}%`;
+    }
+    if (options.state !== undefined) {
+      where.push(`state_key = @stateKey`);
+      params.stateKey = matchKey(options.state);
+    }
+    if (options.commodity !== undefined) {
+      where.push(`commodity_key = @commodityKey`);
+      params.commodityKey = matchKey(options.commodity);
+    }
+
+    const clause = where.length === 0 ? '' : `WHERE ${where.join(' AND ')}`;
+
+    const { n } = this.db
+      .prepare(`SELECT COUNT(*) AS n FROM prices ${clause}`)
+      .get(params) as { n: number };
+
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM prices ${clause}
+          ORDER BY arrival_date DESC, state, market, commodity
+          LIMIT @limit OFFSET @offset`,
+      )
+      .all(params) as StoredRow[];
+
+    return { total: n, rows: rows.map(toPriceRecord) };
+  }
+
+  /** Headline counts, so the browser can say how much there is. */
+  summary(): {
+    records: number;
+    markets: number;
+    commodities: number;
+    states: number;
+    dates: string[];
+    byState: Array<{ state: string; markets: number; records: number }>;
+  } {
+    const head = this.db
+      .prepare(
+        `SELECT COUNT(*) AS records,
+                COUNT(DISTINCT market_key) AS markets,
+                COUNT(DISTINCT commodity_key) AS commodities,
+                COUNT(DISTINCT state_key) AS states
+           FROM prices`,
+      )
+      .get() as { records: number; markets: number; commodities: number; states: number };
+
+    const dates = (
+      this.db
+        .prepare(`SELECT DISTINCT arrival_date AS d FROM prices ORDER BY d DESC LIMIT 14`)
+        .all() as Array<{ d: string }>
+    ).map((r) => r.d);
+
+    const byState = this.db
+      .prepare(
+        `SELECT state, COUNT(DISTINCT market_key) AS markets, COUNT(*) AS records
+           FROM prices GROUP BY state_key ORDER BY records DESC`,
+      )
+      .all() as Array<{ state: string; markets: number; records: number }>;
+
+    return { ...head, dates, byState };
   }
 
   close(): void {

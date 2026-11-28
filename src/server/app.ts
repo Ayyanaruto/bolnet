@@ -20,6 +20,7 @@ import type { Capabilities } from '../shared/types.js';
 import { registerTurnRoutes, type TurnRouteDeps } from './routes/turn.js';
 import { registerVoiceRoutes, type VoiceRouteDeps } from './routes/voice.js';
 import { registerToolRoutes, type ToolRouteDeps } from './routes/tools.js';
+import { registerDataRoutes, type DataRouteDeps } from './routes/data.js';
 import { BREAKER_STATE_VALUES, type Metrics } from './metrics.js';
 
 export interface AppDeps {
@@ -42,6 +43,8 @@ export interface AppDeps {
   voice?: VoiceRouteDeps;
   /** The phone agent's endpoints. */
   tools?: ToolRouteDeps;
+  /** The public data browser. */
+  data?: DataRouteDeps;
   /** Absent in tests that do not care about instrumentation. */
   metrics?: Metrics | undefined;
 }
@@ -162,6 +165,10 @@ export async function buildApp(deps: AppDeps) {
 
   if (deps.tools !== undefined) {
     registerToolRoutes(app, deps.tools);
+  }
+
+  if (deps.data !== undefined) {
+    registerDataRoutes(app, deps.data);
   }
 
   // --- static client ---

@@ -83,6 +83,15 @@ const STOPWORD_SOURCES = [
   'अरे',
   'कोई',
   'जरा',
+  // Place demonstratives. "वहाँ और क्या है?" means the mandi already under
+  // discussion, and reading "वहाँ" as a market name sent a caller a menu of
+  // three unrelated mandis in three states.
+  'वहाँ',
+  'वहां',
+  'यहाँ',
+  'यहां',
+  'उधर',
+  'इधर',
   // Spelled-out amounts, which recognisers write as words.
   'एक',
   'दो',
@@ -247,6 +256,14 @@ const STOPWORD_SOURCES_LATIN = [
   'are',
   'koi',
   'jara',
+  'vaha',
+  'vahan',
+  'waha',
+  'wahan',
+  'yaha',
+  'yahan',
+  'udhar',
+  'idhar',
 ];
 
 /**
@@ -290,6 +307,27 @@ const HELP_PATTERNS = [
   /kaise\s*kam/,
   // Loose on the verb stem: transliteration yields "sakate", not "sakt".
   /kya\s*kar\s*sak/,
+];
+
+/**
+ * "What does this mandi have?" — asked twice on a single real call and
+ * refused both times, which is what made that call feel like a form.
+ *
+ * Deliberately broad: a caller asks this a dozen ways, and the cost of a
+ * false positive is low because the answer is a short list of real crops.
+ */
+const LIST_CROPS_PATTERNS = [
+  /kaun\s*kaun/,
+  /kaun\s*si\s*(phasal|fasal|sabji|sabzi)/,
+  /kya\s*kya/,
+  /kis\s*(sabji|sabzi|phasal|fasal)/,
+  /konti/, // Marathi "which"
+  /\b(list|suchi)\b/,
+  /(sab|sari|sabhi)\s*(phasal|fasal|sabji|sabzi)/,
+  /(phasal|fasal|sabji|sabzi)(en|e)?\s*(bata|batai|hai|he|available|upalabdh)/,
+  /kya\s*(milta|milega|available|upalabdh)/,
+  /is\s*mandi\s*me\s*kya/,
+  /(mandi|market)\s*me\s*kya/,
 ];
 
 /** Greetings, which get the opening line rather than a shrug. */
@@ -444,6 +482,11 @@ export class RuleParser {
     if (matchesAny(latin, AFFIRM_PATTERNS)) return { intent: 'affirm', confidence: 0.9 };
     if (matchesAny(latin, DENY_PATTERNS)) return { intent: 'deny', confidence: 0.9 };
     // "फिर से बोलिए" contains no crop and must not be read as a price query.
+    // Before repeat/help: "कौन कौन सी फसल बता सकते हैं" carries "बता", which
+    // other patterns would otherwise claim.
+    if (matchesAny(latin, LIST_CROPS_PATTERNS)) {
+      return { intent: 'list_crops', confidence: 0.85 };
+    }
     if (matchesAny(latin, REPEAT_PATTERNS)) return { intent: 'repeat', confidence: 0.9 };
     if (matchesAny(latin, HELP_PATTERNS)) return { intent: 'help', confidence: 0.9 };
     if (matchesAny(latin, BYE_PATTERNS)) return { intent: 'bye', confidence: 0.9 };

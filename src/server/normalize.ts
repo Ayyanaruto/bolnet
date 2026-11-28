@@ -24,8 +24,15 @@ export function clean(value: string): string {
  * against a tokenised upstream response cannot be defeated by spacing.
  */
 export function matchKey(value: string): string {
-  return clean(value)
-    .toLowerCase()
+  return (
+    clean(value)
+      // Unicode-normalise first. Devanagari nukta letters have two encodings
+      // — precomposed ज़ (U+095B) and ज + combining nukta — and a real caller
+      // produced the precomposed one while the dictionary held the other, so
+      // onion, the single most asked-for crop, came back "not found" on a
+      // live call. NFC settles both to the same sequence.
+      .normalize('NFC')
+      .toLowerCase()
     // Punctuation carries no identity here: 'Pune(Moshi)' vs 'Pune Moshi'.
     .replace(/[()[\].,/\\'"&-]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -34,7 +41,8 @@ export function matchKey(value: string): string {
     // `apmc` appears on roughly half of all market names and distinguishes
     // nothing — dropping it is what lets 'APMC Pune' match 'Pune'.
     .filter((token) => token !== '' && token !== 'apmc')
-    .join(' ');
+    .join(' ')
+  );
 }
 
 /**

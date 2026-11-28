@@ -451,8 +451,7 @@
         "nimbu",
         "neembu",
         "limbu",
-        "lemon",
-        "lime"
+        "lemon"
       ]
     },
     {
@@ -584,7 +583,400 @@
         "amba",
         "mango"
       ]
+    },
+    {
+      "canonical": "Pumpkin",
+      "hi": "कद्दू",
+      "synonyms": [
+        "कद्दू",
+        "भोपळा",
+        "kaddu",
+        "bhopla",
+        "pumpkin"
+      ]
+    },
+    {
+      "canonical": "Raddish",
+      "hi": "मूली",
+      "synonyms": [
+        "मूली",
+        "मुळा",
+        "muli",
+        "mooli",
+        "mula",
+        "radish",
+        "raddish"
+      ]
+    },
+    {
+      "canonical": "Banana - Green",
+      "hi": "कच्चा केला",
+      "synonyms": [
+        "कच्चा केला",
+        "हरा केला",
+        "kaccha kela",
+        "hara kela",
+        "green banana",
+        "raw banana"
+      ]
+    },
+    {
+      "canonical": "Amaranthus",
+      "hi": "चौलाई",
+      "synonyms": [
+        "चौलाई",
+        "राजगिरा",
+        "माठ",
+        "chaulai",
+        "rajgira",
+        "math",
+        "amaranthus"
+      ]
+    },
+    {
+      "canonical": "Snakeguard",
+      "hi": "चिचिंडा",
+      "synonyms": [
+        "चिचिंडा",
+        "पडवळ",
+        "chichinda",
+        "padval",
+        "snake gourd",
+        "snakeguard"
+      ]
+    },
+    {
+      "canonical": "Beetroot",
+      "hi": "चुकंदर",
+      "synonyms": [
+        "चुकंदर",
+        "बीट",
+        "chukandar",
+        "beet",
+        "beetroot"
+      ]
+    },
+    {
+      "canonical": "Ashgourd",
+      "hi": "पेठा",
+      "synonyms": [
+        "पेठा",
+        "कोहड़ा",
+        "कोहळा",
+        "petha",
+        "kohda",
+        "kohla",
+        "ash gourd",
+        "ashgourd"
+      ]
+    },
+    {
+      "canonical": "Cluster beans",
+      "hi": "ग्वार",
+      "synonyms": [
+        "ग्वार",
+        "गवार",
+        "guar",
+        "gawar",
+        "cluster beans",
+        "gvar"
+      ]
+    },
+    {
+      "canonical": "Ridgeguard(Tori)",
+      "hi": "तोरई",
+      "synonyms": [
+        "तोरई",
+        "तुरई",
+        "दोडका",
+        "torai",
+        "turai",
+        "dodka",
+        "ridge gourd",
+        "ridgeguard"
+      ]
+    },
+    {
+      "canonical": "Onion Green",
+      "hi": "हरा प्याज़",
+      "synonyms": [
+        "हरा प्याज़",
+        "हरी प्याज",
+        "हिरवा कांदा",
+        "hara pyaz",
+        "hirva kanda",
+        "spring onion",
+        "green onion"
+      ]
+    },
+    {
+      "canonical": "Mint(Pudina)",
+      "hi": "पुदीना",
+      "synonyms": [
+        "पुदीना",
+        "पुदिना",
+        "pudina",
+        "mint"
+      ]
+    },
+    {
+      "canonical": "Drumstick",
+      "hi": "सहजन",
+      "synonyms": [
+        "सहजन",
+        "मुनगा",
+        "शेवगा",
+        "sahjan",
+        "munga",
+        "shevga",
+        "drumstick",
+        "moringa"
+      ]
+    },
+    {
+      "canonical": "Guava",
+      "hi": "अमरूद",
+      "synonyms": [
+        "अमरूद",
+        "पेरू",
+        "amrud",
+        "amrood",
+        "peru",
+        "guava"
+      ]
+    },
+    {
+      "canonical": "Capsicum",
+      "hi": "शिमला मिर्च",
+      "synonyms": [
+        "शिमला मिर्च",
+        "ढोबळी मिरची",
+        "shimla mirch",
+        "dhobli mirchi",
+        "capsicum",
+        "bell pepper"
+      ]
+    },
+    {
+      "canonical": "Beans",
+      "hi": "सेम",
+      "synonyms": [
+        "सेम",
+        "फली",
+        "बीन्स",
+        "sem",
+        "phali",
+        "beans"
+      ]
+    },
+    {
+      "canonical": "Mango(Raw-Ripe)",
+      "hi": "कच्चा आम",
+      "synonyms": [
+        "कच्चा आम",
+        "कैरी",
+        "kaccha aam",
+        "kairi",
+        "raw mango"
+      ]
+    },
+    {
+      "canonical": "Colacasia",
+      "hi": "अरबी",
+      "synonyms": [
+        "अरबी",
+        "घुइयां",
+        "अळू",
+        "arbi",
+        "ghuiya",
+        "alu wadi",
+        "colacasia",
+        "taro"
+      ]
+    },
+    {
+      "canonical": "Tapioca",
+      "hi": "कसावा",
+      "synonyms": [
+        "कसावा",
+        "साबूदाना",
+        "kasava",
+        "tapioca",
+        "cassava"
+      ]
+    },
+    {
+      "canonical": "Apple",
+      "hi": "सेब",
+      "synonyms": [
+        "सेब",
+        "सफरचंद",
+        "seb",
+        "safarchand",
+        "apple"
+      ]
+    },
+    {
+      "canonical": "Knool Khol",
+      "hi": "गांठ गोभी",
+      "synonyms": [
+        "गांठ गोभी",
+        "नवलकोल",
+        "ganth gobhi",
+        "navalkol",
+        "knol khol",
+        "kohlrabi"
+      ]
+    },
+    {
+      "canonical": "Amla(Nelli Kai)",
+      "hi": "आंवला",
+      "synonyms": [
+        "आंवला",
+        "आवळा",
+        "amla",
+        "avla",
+        "gooseberry"
+      ]
+    },
+    {
+      "canonical": "Chikoos(Sapota)",
+      "hi": "चीकू",
+      "synonyms": [
+        "चीकू",
+        "chiku",
+        "chikoo",
+        "sapota"
+      ]
+    },
+    {
+      "canonical": "Tender Coconut",
+      "hi": "नारियल पानी",
+      "synonyms": [
+        "नारियल पानी",
+        "शहाळे",
+        "nariyal pani",
+        "shahale",
+        "tender coconut"
+      ]
+    },
+    {
+      "canonical": "Mousambi(Sweet Lime)",
+      "hi": "मौसंबी",
+      "synonyms": [
+        "मौसंबी",
+        "mosambi",
+        "mousambi",
+        "sweet lime"
+      ]
+    },
+    {
+      "canonical": "Lime",
+      "hi": "कागजी नींबू",
+      "synonyms": [
+        "कागजी नींबू",
+        "kagji nimbu",
+        "lime"
+      ]
+    },
+    {
+      "canonical": "Orange",
+      "hi": "संतरा",
+      "synonyms": [
+        "संतरा",
+        "संत्रा",
+        "santra",
+        "orange"
+      ]
+    },
+    {
+      "canonical": "Indian Beans(Seam)",
+      "hi": "सेम फली",
+      "synonyms": [
+        "सेम फली",
+        "वाल",
+        "sem phali",
+        "val",
+        "indian beans"
+      ]
+    },
+    {
+      "canonical": "Paddy(Fine/Superfine/Grade A)",
+      "hi": "बारीक धान",
+      "synonyms": [
+        "बारीक धान",
+        "फाइन धान",
+        "barik dhan",
+        "fine paddy",
+        "grade a paddy"
+      ]
+    },
+    {
+      "canonical": "Sweet Corn",
+      "hi": "मीठा मक्का",
+      "synonyms": [
+        "मीठा मक्का",
+        "स्वीट कॉर्न",
+        "mitha makka",
+        "sweet corn"
+      ]
+    },
+    {
+      "canonical": "Pineapple",
+      "hi": "अनानास",
+      "synonyms": [
+        "अनानास",
+        "अननस",
+        "ananas",
+        "pineapple"
+      ]
+    },
+    {
+      "canonical": "Custard Apple(Sharifa)",
+      "hi": "सीताफल",
+      "synonyms": [
+        "सीताफल",
+        "शरीफा",
+        "sitaphal",
+        "sharifa",
+        "custard apple"
+      ]
+    },
+    {
+      "canonical": "Water Melon",
+      "hi": "तरबूज",
+      "synonyms": [
+        "तरबूज",
+        "कलिंगड",
+        "tarbuj",
+        "tarbooz",
+        "kalingad",
+        "watermelon",
+        "water melon"
+      ]
+    },
+    {
+      "canonical": "Mushroom",
+      "hi": "मशरूम",
+      "synonyms": [
+        "मशरूम",
+        "खुंभी",
+        "mashroom",
+        "khumbi",
+        "mushroom"
+      ]
+    },
+    {
+      "canonical": "Turnip",
+      "hi": "शलजम",
+      "synonyms": [
+        "शलजम",
+        "सलगम",
+        "shaljam",
+        "salgam",
+        "turnip"
+      ]
     }
   ],
-  "_sttNote": "Some synonyms are mishearings, not words: speech recognition confuses close pairs, and the alternative is telling a caller their crop does not exist. Verified against real Sarvam transcripts on 2026-11-28 — 'प्याज़' (onion) came back as 'प्यास' (thirst)."
+  "_sttNote": "Some synonyms are mishearings, not words: speech recognition confuses close pairs, and the alternative is telling a caller their crop does not exist. Verified against real Sarvam transcripts on 2026-11-28 — 'प्याज़' (onion) came back as 'प्यास' (thirst). Regional words that name two different crops are given to the commoner reading only: सीताफल is custard apple, not pumpkin, and 'lime' is Lime rather than Lemon, both of which the data carries separately."
 }

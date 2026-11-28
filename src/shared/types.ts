@@ -65,6 +65,8 @@ export type Intent =
   | 'affirm'
   /** "नहीं" — declines it. */
   | 'deny'
+  /** "इस मंडी में क्या है?" — which crops this mandi has prices for. */
+  | 'list_crops'
   | 'unknown';
 
 /** The parsed reading of one caller utterance. */
@@ -118,6 +120,8 @@ export type TurnStatus =
   | 'need_market'
   | 'not_understood'
   | 'greeting'
+  /** Answered with the crops a mandi carries rather than one price. */
+  | 'crops_here'
   | 'bye';
 
 /** What the app can currently do, given which keys are present. */

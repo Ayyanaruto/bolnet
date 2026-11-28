@@ -12,7 +12,11 @@ import type { FastifyInstance, FastifyRequest, RawServerDefault } from 'fastify'
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger } from 'pino';
 import { z } from 'zod';
-import { MandiPriceRequest, type MandiPriceTool } from '../tools/mandiPrice.js';
+import {
+  CropsAtMandiRequest,
+  MandiPriceRequest,
+  type MandiPriceTool,
+} from '../tools/mandiPrice.js';
 import type { Metrics } from '../metrics.js';
 
 type BolnetApp = FastifyInstance<
@@ -113,6 +117,39 @@ export function registerToolRoutes(app: BolnetApp, deps: ToolRouteDeps): void {
         request.log.error(
           { err: err instanceof Error ? err.message : err },
           'mandi-price tool failed',
+        );
+        return reply.code(500).send({ error: 'lookup_failed' });
+      }
+    },
+  );
+
+  /**
+   * What a mandi currently carries.
+   *
+   * Separate from the price lookup because the agent decides which question
+   * the caller asked, and conflating them would have it guess.
+   */
+  app.post(
+    '/api/tools/crops-at-mandi',
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
+    async (request, reply) => {
+      if (!isAuthorised(request, deps.token)) {
+        return reply.code(401).send({ error: 'unauthorized' });
+      }
+
+      const parsed = CropsAtMandiRequest.safeParse(request.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid_request' });
+      }
+
+      try {
+        const result = await deps.tool.cropsAtMandi(parsed.data);
+        request.log.info({ status: result.status }, 'crops-at-mandi tool call');
+        return reply.send(result);
+      } catch (err) {
+        request.log.error(
+          { err: err instanceof Error ? err.message : err },
+          'crops-at-mandi tool failed',
         );
         return reply.code(500).send({ error: 'lookup_failed' });
       }

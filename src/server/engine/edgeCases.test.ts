@@ -203,13 +203,18 @@ describe('no record for this crop at this mandi', () => {
     expect(result.record?.market).toBe('Lasalgaon(Vinchur)');
   });
 
-  it('says so plainly when no neighbour has it either', async () => {
+  it('names what the mandi does have when the crop asked for is missing', async () => {
+    // Better than sending the caller to another village: they rang about
+    // this market, and a list of real crops here is something they can act
+    // on. On a real call this dead end was reached, and the caller then
+    // asked twice what the mandi did carry.
     const h = harness([
       makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Tomato', source: 'seed' }),
     ]);
     const result = await h.say('पुणे में प्याज़ का भाव');
     expect(result.status).toBe('no_data');
-    expect(result.reply).toContain('किसी और मंडी');
+    expect(result.reply).toContain('टमाटर');
+    expect(result.reply).toContain('किसका बताऊँ');
   });
 });
 

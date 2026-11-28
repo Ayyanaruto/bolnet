@@ -40,7 +40,22 @@ export const MandiPriceRequest = z.object({
 
 export type MandiPriceRequest = z.infer<typeof MandiPriceRequest>;
 
-export type ToolStatus = 'ok' | 'ambiguous' | 'not_found' | 'no_data' | 'stale';
+export type ToolStatus =
+  | 'ok'
+  | 'ambiguous'
+  | 'not_found'
+  | 'no_data'
+  | 'stale'
+  /** Answered with the crops a mandi carries rather than one price. */
+  | 'crops_here';
+
+/** What the agent sends when a caller asks what a mandi has. */
+export const CropsAtMandiRequest = z.object({
+  market: z.string().min(1).max(100),
+  state: z.string().max(100).optional(),
+});
+
+export type CropsAtMandiRequest = z.infer<typeof CropsAtMandiRequest>;
 
 export interface MandiPriceResponse {
   status: ToolStatus;
@@ -167,6 +182,50 @@ export class MandiPriceTool {
       speak: reply,
       record,
       ...(result.freshness === null ? {} : { freshness: result.freshness }),
+    };
+  }
+
+  /**
+   * Lists the crops a mandi currently has prices for.
+   *
+   * The commonest dead end on a real call was a caller reaching a mandi with
+   * no onion and having no way to find out what it did carry. Asked twice,
+   * refused twice. This answers it.
+   */
+  async cropsAtMandi(request: CropsAtMandiRequest): Promise<MandiPriceResponse> {
+    const { markets, answers, store } = this.deps;
+
+    const match = markets.find(request.market, {
+      ...(request.state === undefined ? {} : { preferState: request.state }),
+    });
+
+    if (match.best === null && match.options.length > 1) {
+      const options = match.options.slice(0, 3);
+      return {
+        status: 'ambiguous',
+        speak: answers.chooseMarket(options),
+        options: options.map((o) => spokenName(o)),
+      };
+    }
+    if (match.best === null) {
+      return { status: 'not_found', speak: answers.marketNotFound() };
+    }
+
+    const crops = store.commoditiesAtMarket(match.best.market, 12);
+    if (crops.length === 0) {
+      return {
+        status: 'no_data',
+        speak: answers.nothingAtThisMarket(match.best.market),
+      };
+    }
+
+    return {
+      status: 'crops_here',
+      speak: answers.cropsAvailableHere(
+        match.best.market,
+        crops.map((c) => c.commodity),
+      ),
+      options: crops.slice(0, 6).map((c) => c.commodity),
     };
   }
 
