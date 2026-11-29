@@ -93,11 +93,15 @@ export function registerDataRoutes(app: BolnetApp, deps: DataRouteDeps): void {
    * the build, so the answer is the source's word rather than ours.
    */
   app.get('/api/data/summary', async (_request, reply) => {
-    const summary = deps.store.summary();
+    const { byState, ...headline } = deps.store.summary();
     const p = deps.provenance;
 
+    // Field order is deliberate. This endpoint is read by a person, often on a
+    // screen someone else is watching, and a browser renders JSON in the order
+    // it is written. The counts and the provenance come first; the per-state
+    // breakdown is long and goes last, where it cannot bury them.
     return reply.send({
-      ...summary,
+      ...headline,
       source: {
         name: 'data.gov.in (Agmarknet)',
         resource: '9ef84268-d588-465a-a308-a864a43d0070',
@@ -111,6 +115,7 @@ export function registerDataRoutes(app: BolnetApp, deps: DataRouteDeps): void {
           'trails its website. Every price here states the market date it ' +
           'belongs to, and nothing is relabelled as today.',
       },
+      byState,
     });
   });
 }
