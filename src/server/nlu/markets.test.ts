@@ -237,3 +237,35 @@ describe('romanisation choices that carry no meaning', () => {
     expect(index.find('कोटा', { preferState: 'Maharashtra' }).best).toBeNull();
   });
 });
+
+describe('a named district outranks a fuzzy market', () => {
+  /**
+   * The district index matches on spelling, which is far stricter than a
+   * fuzzy search across 997 market names, yet fuzzy ran first. So "नासिक"
+   * reached Varanasi, "सोलापुर" reached Amalapuram and "जलगाँव" reached
+   * Jalagandapuram in Salem, while the correct district sat resolved and
+   * unused. A district is where a farmer who cannot recall a mandi starts.
+   */
+  const wide = new MarketIndex([
+    ...MARKETS,
+    { market: 'Varanasi APMC', district: 'Varanasi', state: 'Uttar Pradesh' },
+    { market: 'Amalapuram APMC', district: 'Dr.B.R.A.Konaseema', state: 'Andhra Pradesh' },
+    { market: 'Jalagandapuram(Uzhavar Sandhai )', district: 'Salem', state: 'Tamil Nadu' },
+  ]);
+
+  it.each([
+    ['नासिक', 'Nashik'],
+    ['नाशिक', 'Nashik'],
+  ])('resolves %s to mandis inside %s', (spoken, district) => {
+    const result = wide.find(spoken);
+    const places = [...(result.best === null ? [] : [result.best]), ...result.options];
+
+    expect(places.length).toBeGreaterThan(0);
+    for (const place of places) expect(place.district).toBe(district);
+  });
+
+  it('does not answer a district with a fuzzily similar market elsewhere', () => {
+    const names = wide.find('नासिक').options.map((o) => o.market);
+    expect(names).not.toContain('Varanasi APMC');
+  });
+});

@@ -331,6 +331,16 @@ export class MarketIndex {
       return this.districtFallback(latin, bones, context);
     }
 
+    // A named district outranks a fuzzy market, and used to lose to one. The
+    // district index matches on spelling, which is far stricter than the
+    // fuzzy search over 997 market names, so running fuzzy first let "नासिक"
+    // reach Varanasi, "सोलापुर" reach Amalapuram, and "जलगाँव" reach
+    // Jalagandapuram in Salem — while the correct district sat resolved and
+    // unused. Districts are where a farmer who cannot recall a mandi starts,
+    // so this tier belongs above the loosest one, not below it.
+    const byDistrict = this.districtFallback(latin, bones, context);
+    if (byDistrict.best !== null || byDistrict.options.length > 0) return byDistrict;
+
     const hits = this.fuse.search(latin, { limit: 5 });
     if (hits.length === 0) return this.districtFallback(latin, bones, context);
 
