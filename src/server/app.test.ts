@@ -9,6 +9,8 @@ import { buildApp, capabilitiesFromConfig } from './app.js';
 import { loadConfig } from './config.js';
 import { Readiness } from './readiness.js';
 import { createLogger } from './logger.js';
+import { buildDataLayer } from './dataLayer.js';
+import { silentLogger } from '../test/helpers.js';
 
 /** Builds an app from a bare environment, the way a fresh clone runs. */
 async function appWithEnv(env: NodeJS.ProcessEnv = {}) {
@@ -122,5 +124,28 @@ describe('routes', () => {
     expect(res.statusCode).toBe(404);
     expect(res.json()).toMatchObject({ error: 'not_found' });
     await app.close();
+  });
+});
+
+describe('the capability badge is a claim about the data', () => {
+  /**
+   * `data: "live"` was derived from DATAGOV_API_KEY being set, which says a
+   * live call is permitted and nothing about whether one has ever worked.
+   * Production flew that badge for a day while upstream refused every
+   * connection from its host and every answer came from the seed.
+   */
+  it('reports what the store is serving, not what a key permits', async () => {
+    const logger = silentLogger();
+    const readiness = new Readiness();
+    const { config } = loadConfig({ DATAGOV_API_KEY: 'a-key-long-enough-to-pass' });
+    const data = buildDataLayer({
+      config, logger, readiness, dbPath: ':memory:', startRefresher: false,
+    });
+
+    // A key is configured and no fetch has succeeded, so the seed is what is
+    // being served and that is what must be said.
+    expect(data.getCapabilities().data).toBe('seed');
+
+    await data.shutdown();
   });
 });

@@ -239,7 +239,12 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
       // unimplemented provider must never show as active.
       nlu: llm !== undefined ? 'openai' : 'rules',
       // What the next answer would most likely come from.
-      data: live === undefined ? (stats.predominantSource ?? 'seed') : 'live',
+      // What the store is actually serving, not what a key implies. Having
+      // DATAGOV_API_KEY set says a live call is permitted, never that one has
+      // succeeded: production reported "live" for a day while every fetch was
+      // refused by upstream and every answer came from the seed. A badge is a
+      // claim about the data, and this one was false.
+      data: stats.predominantSource ?? (live === undefined ? 'seed' : 'cache'),
       breaker: breaker.state,
       lastRefreshAt: refresher?.lastRefreshAt ?? null,
       phoneTool: config.BOLNET_TOOL_TOKEN ? 'secured' : 'open',
