@@ -220,7 +220,25 @@ const PLACE_WORDS_LATIN =
  * characters and never fires between Devanagari letters.
  */
 const PLACE_WORDS_DEVANAGARI =
-  /(डिस्ट्रिक्ट|ज़िला|जिला|ज़िले|जिले|तालुका|तहसील|मण्डी|मंडी|बाज़ार|बाजार|मार्केट)/g;
+  new RegExp(
+    [
+      // APMC, which callers say aloud as part of a mandi's registered name
+      // and which arrives spelled out in Devanagari, sometimes letter by
+      // letter. "कर्नूल एपीएमसी" romanised to `karnul epiemasi` and matched
+      // nothing at all, while the plain "Kurnool" resolved immediately.
+      'ए\\s*पी\\s*एम\\s*सी',
+      'एपीएमसी',
+      'डिस्ट्रिक्ट',
+      'ज़िला', 'जिला', 'ज़िले', 'जिले',
+      'तालुका', 'तहसील',
+      'मण्डी', 'मंडी',
+      'बाज़ार समिति', 'बाजार समिति',
+      'बाज़ार', 'बाजार',
+      'मार्केट',
+      'यार्ड',
+    ].join('|'),
+    'g',
+  );
 
 /** Drops those words, leaving the name the caller actually said. */
 export function stripPlaceWords(spoken: string): string {

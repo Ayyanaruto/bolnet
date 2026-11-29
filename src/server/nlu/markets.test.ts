@@ -319,3 +319,30 @@ describe('callers say the place, not the registered name', () => {
     expect(nameVariants('Nav Bharat Market')).not.toContain('Nav');
   });
 });
+
+describe('APMC is part of the name a caller says, not part of the place', () => {
+  const wide = new MarketIndex([
+    ...MARKETS,
+    { market: 'Kurnool APMC', district: 'Kurnool', state: 'Andhra Pradesh' },
+    { market: 'Dasda APMC', district: 'Rohtas', state: 'Bihar' },
+  ]);
+
+  /**
+   * From the call of 29 Nov. "कर्नूल एपीएमसी में कांदे का भाव" was refused
+   * outright, and the caller noticed: after the same mandi turned up in a
+   * regional list moments later they said "आपको पहले कुरनूल बोला था, आप बोले
+   * मंडी नहीं है". The Latin "apmc" was being stripped and the Devanagari
+   * spelling was not, so the phrase romanised to `karnul epiemasi`.
+   */
+  it.each([
+    ['कर्नूल एपीएमसी', 'Kurnool APMC'],
+    ['दासदा एपीएमसी', 'Dasda APMC'],
+    // Spelled out letter by letter, which is how it often arrives.
+    ['दासदा ए पी एम सी', 'Dasda APMC'],
+  ])('reaches %s', (spoken, expected) => {
+    const result = wide.find(spoken);
+    const reached = [...(result.best === null ? [] : [result.best]), ...result.options];
+
+    expect(reached.map((m) => m.market)).toContain(expected);
+  });
+});
