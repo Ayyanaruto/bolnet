@@ -159,7 +159,7 @@ hidden.
 
 ```
 npm run dev        # Vite + Fastify, /api proxied
-npm test           # 435 tests
+npm test           # 444 tests
 npm run typecheck
 npm run lint
 ```
