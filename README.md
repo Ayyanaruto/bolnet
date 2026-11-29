@@ -40,15 +40,27 @@ npm install && npm run build && npm start
 
 ## Screenshots
 
-_To capture before submitting — `docker compose up`, then
-<http://localhost:3000>:_
+**The answer, and how it got there.** The step log on the right names each
+tier as it runs, which is what shows the price was looked up rather than
+produced. The badge reads `SEED · 2026-11-28` — the market date, not today's.
 
-1. **Asking** — the mic button mid-question, with the transcript showing.
-2. **The answer** — price, mandi date, and the freshness badge together.
-3. **The step log** — `/api/events` streaming which tier answered, which is the
-   part that shows the price was not invented.
-4. **The phone** — the call on a handset next to the same query on screen,
-   reading the same sentence.
+![The spoken answer, with the step log showing heard, understood, fetched](docs/screenshots/01-answer-and-steps.jpg)
+
+**The record behind the sentence.** Mandi, district, crop, variety, grade, the
+market's own date, low, high, modal, and the approximate per-kilo figure — with
+the source named underneath.
+
+![The government record panel: variety, grade, market date, low, high, modal, per kilo](docs/screenshots/02-record-and-prices.jpg)
+
+**What it does when it does not know.** Nagpur answers in full. Thane does not
+trade in this data, and `ठाणे` reduces to the same consonant frame as Theni in
+Tamil Nadu and Thanesar in Haryana — so it refuses rather than reading out a
+price from 1,200km away.
+
+![Nagpur answered in full; Thane refused with "यह मंडी नहीं मिली"](docs/screenshots/03-refuses-rather-than-guesses.jpg)
+
+_Still to capture: the phone channel — a call on a handset beside the same
+query on screen, both reading the identical sentence._
 
 ## Keys are upgrades, never requirements
 
