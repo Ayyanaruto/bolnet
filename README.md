@@ -80,6 +80,34 @@ With all four set you get live upstream data, an LLM that *proposes* a reading
 for the dictionaries to validate, Sarvam speech, and an authenticated phone
 channel. The answer for a given query is identical either way.
 
+### Every variable
+
+`.env.example` is the full list with a comment on each; copy it to `.env` only
+if you want the keyed features on. Nothing here is required to start.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `3000` | Port Fastify listens on, and serves the built client from |
+| `HOST` | `0.0.0.0` | Bind address |
+| `NODE_ENV` | `development` | `production` logs JSON, `development` pretty-prints |
+| `LOG_LEVEL` | `info` | `fatal` … `trace`, or `silent` |
+| `DATAGOV_API_KEY` | _unset_ | Free key from data.gov.in. Absent: no upstream calls at all |
+| `DATAGOV_RESOURCE_ID` | `9ef84268-…` | The Agmarknet daily-price resource, verified 2026-11-28 |
+| `REFRESH_STATES` | `Maharashtra` | Comma-separated states the background refresher keeps warm |
+| `REFRESH_INTERVAL_MIN` | `60` | Minutes between refresh cycles; upstream publishes ~daily |
+| `OPENAI_API_KEY` | _unset_ | Absent: the rule-based parser handles every turn |
+| `OPENAI_MODEL` | `gpt-5.4-mini` | Measured fastest on this task at equal accuracy |
+| `SARVAM_API_KEY` | _unset_ | Absent: `/api/stt` and `/api/tts` answer 501 |
+| `BOLNET_TOOL_TOKEN` | _unset_ | Bearer the phone agent sends to `/api/tools/*`. Set before exposing publicly |
+| `PUBLIC_BASE_URL` | _unset_ | Public HTTPS base the Sarvam agent calls |
+| `DEMO_MODE` | `false` | `true` never calls upstream — a reproducible recording |
+| `DB_PATH` | `var/bolnet.db` | SQLite file; a named volume inside Docker |
+
+Where the keys come from: **data.gov.in** → My Account → APIs (free).
+**Sarvam** → dashboard API key, plus a phone number for the voice agent.
+**OpenAI** → a standard project key. `BOLNET_TOOL_TOKEN` is any random string
+you generate; it is a shared secret between this app and the Sarvam agent.
+
 ## How it fits together
 
 ```
