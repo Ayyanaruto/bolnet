@@ -267,6 +267,18 @@ export class AnswerBuilder {
     return `${region}${crop} का भाव — ${listed} रुपये क्विंटल। किस मंडी के बारे में और बताऊँ?`;
   }
 
+  /**
+   * The caller named a place we cannot find.
+   *
+   * Distinct from "no prices there": this one means the area was never
+   * matched at all, and the difference matters because the previous
+   * behaviour — quietly widening to the whole country — answered a question
+   * about Thane with prices from Tamil Nadu.
+   */
+  regionNotFound(): string {
+    return 'वह इलाका नहीं मिला। किसी राज्य या ज़िले का नाम बोलिए — जैसे महाराष्ट्र, या नासिक।';
+  }
+
   /** The crop is real, but no mandi in the region asked about reports it. */
   noMarketsForCrop(commodity: string, where?: string): string {
     const crop = cropName(commodity, this.dictionary);

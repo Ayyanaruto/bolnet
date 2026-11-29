@@ -479,6 +479,26 @@ function skeletonOf(latin: string): string {
  */
 const MAX_LENGTH_DRIFT = 2;
 
+/**
+ * Collapses the romanisation choices that carry no meaning.
+ *
+ * Devanagari diphthongs have two Latin spellings each and both are in common
+ * use: बौध is written `boudh` by the data and romanises to `bauddh` from
+ * speech. Gemination is optional in the same way — one writer's `Lasalgaon`
+ * is another's `Lassalgaon`. Neither difference ever distinguishes two
+ * places, so both are normalised away before anything is compared.
+ */
+function canonicalSpelling(word: string): string {
+  return word
+    .replace(/au/g, 'o')
+    .replace(/ou/g, 'o')
+    .replace(/ai/g, 'e')
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    // Doubled consonants, after the vowel pairs above are already handled.
+    .replace(/([bcdfgjklmnpqrstvwxyz])\1+/g, '$1');
+}
+
 /** The first vowel, which a romanisation variant preserves. */
 function firstVowel(word: string): string {
   return /[aeiou]/.exec(word)?.[0] ?? '';
@@ -489,8 +509,12 @@ function nameSpelledLike(query: string, market: Pick<MarketRef, 'market'>): bool
   return nameVariants(market.market).some((v) => spellingIsClose(query, matchForms(v).latin));
 }
 
-function spellingIsClose(a: string, b: string): boolean {
-  if (a === '' || b === '') return false;
+function spellingIsClose(rawA: string, rawB: string): boolean {
+  if (rawA === '' || rawB === '') return false;
+  if (rawA === rawB) return true;
+
+  const a = canonicalSpelling(rawA);
+  const b = canonicalSpelling(rawB);
   if (a === b) return true;
   // Three independent signals, all of which a transliteration variant keeps
   // and a coincidence usually breaks. Each is load-bearing: dropping the

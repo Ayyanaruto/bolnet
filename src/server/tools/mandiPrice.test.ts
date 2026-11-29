@@ -568,3 +568,47 @@ describe('an offered mandi name must reach that mandi', () => {
     expect(result.speak).toContain('Pune Pimpri');
   });
 });
+
+describe('a region the caller named is never quietly dropped', () => {
+  /**
+   * From the call of 29 Nov. Asked "क्या आप थाने में बता सकते हैं? थाने,
+   * मुंबई में।", the agent sent region "थाने, मुंबई", neither half resolved,
+   * and the search silently widened to the whole country — so the caller was
+   * read three Tamil Nadu retail yards at 8,500 a quintal. Every number real,
+   * none of it an answer, and nothing in the reply admitting the area had
+   * been dropped.
+   */
+  const spread = [
+    makeRecord({ market: 'Lasalgaon(Vinchur)', district: 'Nashik', state: 'Maharashtra', commodity: 'Onion', modalPrice: 2800, source: 'seed' }),
+    makeRecord({ market: 'Kumarapalayam', district: 'Namakkal', state: 'Tamil Nadu', commodity: 'Onion', modalPrice: 8500, source: 'seed' }),
+  ];
+
+  it('says the area was not found rather than answering about another state', async () => {
+    const result = await tool(spread).marketsForCrop({
+      commodity: 'प्याज़',
+      region: 'थाने, मुंबई',
+    });
+
+    expect(result.status).toBe('not_found');
+    expect(result.speak).not.toContain('Kumarapalayam');
+    expect(result.speak).toMatch(/[ऀ-ॿ]/);
+  });
+
+  it('reads a region out of a phrase that names more than one place', async () => {
+    // "नासिक, महाराष्ट्र" — the district is the more specific half and wins.
+    const result = await tool(spread).marketsForCrop({
+      commodity: 'प्याज़',
+      region: 'नासिक, महाराष्ट्र',
+    });
+
+    expect(result.status).toBe('markets_here');
+    expect(result.speak).toContain('Nashik में');
+    expect(result.speak).toContain('Lasalgaon');
+  });
+
+  it('still answers nationwide when no region was named at all', async () => {
+    // Saying nothing about a place is not the same as naming an unknown one.
+    const result = await tool(spread).marketsForCrop({ commodity: 'प्याज़' });
+    expect(result.status).toBe('markets_here');
+  });
+});

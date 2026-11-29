@@ -23,6 +23,9 @@ const MARKETS: MarketRef[] = [
   { market: 'Theni(Uzhavar Sandhai )', district: 'Theni', state: 'Tamil Nadu' },
   { market: 'Thanesar APMC', district: 'Kurukshetra', state: 'Haryana' },
   { market: 'Kotadwara APMC', district: 'Garhwal (Pauri)', state: 'Uttarakhand' },
+  // Spoken "बौध" romanises to `boudh`, "बौद्ध" to `bauddh`, and the data
+  // writes it `Boudh`. A caller asked for it twice and was refused both times.
+  { market: 'Boudh APMC', district: 'Boudh', state: 'Odisha' },
 ];
 
 const index = new MarketIndex(MARKETS);
@@ -208,5 +211,26 @@ describe('a district named instead of a mandi', () => {
   it('will not offer a district in the wrong state', () => {
     // `thane` reaches Theni *district* by consonant frame as well.
     expect(index.find('ठाणे', { preferState: 'Maharashtra' }).options).toEqual([]);
+  });
+});
+
+describe('romanisation choices that carry no meaning', () => {
+  /**
+   * Devanagari diphthongs have two Latin spellings each and both are in live
+   * use — au/ou, ai/e — and gemination is optional on top. None of it ever
+   * distinguishes two places, so none of it may prevent a match.
+   */
+  it.each([
+    ['बौध', 'Boudh APMC'],
+    ['बौद्ध', 'Boudh APMC'],
+    ['इंदौर', 'Indore APMC'],
+  ])('resolves %s to %s', (spoken, expected) => {
+    expect(index.find(spoken).best?.market).toBe(expected);
+  });
+
+  it('does not let the normalisation collapse two real places', () => {
+    // thane/theni survive it: the opening vowel still differs.
+    expect(index.find('ठाणे', { preferState: 'Maharashtra' }).best).toBeNull();
+    expect(index.find('कोटा', { preferState: 'Maharashtra' }).best).toBeNull();
   });
 });

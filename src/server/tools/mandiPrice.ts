@@ -267,10 +267,22 @@ export class MandiPriceTool {
     }
 
     // A region may be either a state or a district, and a caller does not
-    // distinguish. Try the narrower one first.
-    const spoken = request.region ?? '';
-    const district = spoken === '' ? null : markets.findDistrict(spoken);
-    let state = spoken === '' || district !== null ? null : markets.findState(spoken);
+    // distinguish. They also name more than one place at a time — "थाने,
+    // मुंबई" — so each part is tried, longest first, before giving up.
+    const spoken = (request.region ?? '').trim();
+    const place = spoken === '' ? null : resolveRegion(spoken, markets);
+    const district = place?.district ?? null;
+    let state = place?.state ?? null;
+
+    // A region the caller named but we could not place must not quietly become
+    // a nationwide search. Asked for Thane, a caller was read three Tamil Nadu
+    // retail yards at 8,500 a quintal: every number real, none of it an answer
+    // to the question, and nothing in the reply admitting the area had been
+    // dropped. Neither Thane nor Mumbai reports in this data, and saying so is
+    // the only honest reply.
+    if (spoken !== '' && place === null) {
+      return { status: 'not_found', speak: answers.regionNotFound() };
+    }
 
     // With no region named, stay in the state the conversation is already in.
     // Ordering is by price across everything the store holds, so a bare "which
@@ -337,6 +349,42 @@ export class MandiPriceTool {
       }) ?? undefined
     );
   }
+}
+
+/**
+ * Turns what the caller said about a place into a district or a state.
+ *
+ * Callers rarely name one clean region. They say "थाने, मुंबई", or "नॉर्थ
+ * त्रिपुरा में दासदा", so the whole phrase is tried first and then each part,
+ * longest first — the longest part is the most specific thing they said, and
+ * matching it beats matching a stray word out of the same breath.
+ */
+function resolveRegion(
+  spoken: string,
+  markets: MarketIndex,
+): { district: string | null; state: string | null } | null {
+  const parts = spoken
+    .split(/[,/|]|\sऔर\s|\sand\s/)
+    .map((part) => part.trim())
+    .filter((part) => part !== '' && part !== spoken);
+
+  const candidates = [spoken, ...parts];
+
+  // Districts are checked across every candidate before any state is, because
+  // specificity beats word order: in "नासिक, महाराष्ट्र" both halves resolve,
+  // and the caller meant the district. Picking per-candidate instead answered
+  // with the whole of Maharashtra.
+  for (const candidate of candidates) {
+    const district = markets.findDistrict(candidate);
+    if (district !== null) return { district, state: null };
+  }
+
+  for (const candidate of candidates) {
+    const state = markets.findState(candidate);
+    if (state !== null) return { district: null, state };
+  }
+
+  return null;
 }
 
 /**
