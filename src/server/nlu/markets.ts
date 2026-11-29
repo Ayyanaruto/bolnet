@@ -170,7 +170,7 @@ const MIN_FUZZY_LENGTH = 4;
  * Deliberately looser than SCORE_CEILING, which governs answering. A wrong
  * suggestion costs one short question; a wrong answer costs a farmer a trip.
  */
-const SUGGEST_CEILING = 0.45;
+const SUGGEST_CEILING = 0.35;
 
 const FUSE_OPTIONS: IFuseOptions<IndexedMarket> = {
   includeScore: true,
@@ -191,6 +191,34 @@ const FUSE_OPTIONS: IFuseOptions<IndexedMarket> = {
  * `Lasalgaon(Vinchur)` yields the full name plus `Lasalgaon` and `Vinchur`,
  * because a caller may use either and never uses the combination.
  */
+/**
+ * Words a caller wraps a place name in, which are never part of the name.
+ *
+ * "नासिक डिस्ट्रिक्ट", "वाशी मंडी", "रोहतास डिस्ट्रिक्ट" are all ordinary
+ * speech, and each one failed: the whole phrase was matched as a name, so
+ * none of them resolved. One of them even reached "Atmakur (Nandyal
+ * District) APMC", matching on the word district itself.
+ */
+const PLACE_WORDS_LATIN =
+  /\b(district|distrikt|zila|zilla|jila|jilla|taluka|tehsil|mandi|mandee|market|bazaar|bazar|apmc|yard)\b/gi;
+
+/**
+ * The same words in Devanagari, which is how they actually arrive. Matched
+ * without word boundaries, because `\b` is defined over Latin word
+ * characters and never fires between Devanagari letters.
+ */
+const PLACE_WORDS_DEVANAGARI =
+  /(डिस्ट्रिक्ट|ज़िला|जिला|ज़िले|जिले|तालुका|तहसील|मण्डी|मंडी|बाज़ार|बाजार|मार्केट)/g;
+
+/** Drops those words, leaving the name the caller actually said. */
+export function stripPlaceWords(spoken: string): string {
+  const bare = clean(
+    spoken.replace(PLACE_WORDS_DEVANAGARI, ' ').replace(PLACE_WORDS_LATIN, ' '),
+  );
+  // Never strip a name to nothing: a caller who says only "मंडी" keeps it.
+  return bare === '' ? clean(spoken) : bare;
+}
+
 export function nameVariants(market: string): string[] {
   const full = clean(market);
   const variants = new Set<string>();
@@ -289,7 +317,7 @@ export class MarketIndex {
    * one, not the identically-named mandi in Madhya Pradesh.
    */
   find(spoken: string, context: MatchContext = {}): MatchResult {
-    const words = clean(spoken);
+    const words = stripPlaceWords(spoken);
     if (words === '') return { best: null, options: [] };
 
     const { latin, skeleton: bones } = matchForms(words);
@@ -440,7 +468,7 @@ export class MarketIndex {
    * about Rajasthan was quoted a lookup against Kota that never had data.
    */
   findState(spoken: string): string | null {
-    const { latin } = matchForms(clean(spoken));
+    const { latin } = matchForms(stripPlaceWords(spoken));
     if (latin === '') return null;
 
     const exact = this.byState.get(latin);
@@ -454,7 +482,7 @@ export class MarketIndex {
 
   /** Resolves a spoken district name to the spelling the data uses. */
   findDistrict(spoken: string): string | null {
-    const { latin } = matchForms(clean(spoken));
+    const { latin } = matchForms(stripPlaceWords(spoken));
     if (latin === '') return null;
 
     const direct = this.byDistrict.get(latin);
@@ -475,7 +503,7 @@ export class MarketIndex {
    * offered back as a question and never used as an answer.
    */
   suggest(spoken: string, limit = 2): MarketRef[] {
-    const { latin } = matchForms(clean(spoken));
+    const { latin } = matchForms(stripPlaceWords(spoken));
     if (latin.replace(/\s/g, '').length < MIN_FUZZY_LENGTH) return [];
 
     const scored: Array<{ market: MarketRef; distance: number }> = [];

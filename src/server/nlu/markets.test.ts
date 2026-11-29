@@ -269,3 +269,29 @@ describe('a named district outranks a fuzzy market', () => {
     expect(names).not.toContain('Varanasi APMC');
   });
 });
+
+describe('the words a caller wraps a place name in', () => {
+  /**
+   * From the call of 29 Nov. "नासिक डिस्ट्रिक्ट" and "रोहतास डिस्ट्रिक्ट"
+   * both failed, and the caller had to drop the word and ask again. One of
+   * them even reached "Atmakur (Nandyal District) APMC", matching on the
+   * word district itself. "वाशी मंडी" failed the same way.
+   */
+  it.each([
+    ['नासिक डिस्ट्रिक्ट', 'Nashik'],
+    ['नासिक जिला', 'Nashik'],
+    ['Nashik district', 'Nashik'],
+  ])('reads %s as the district %s', (spoken, district) => {
+    expect(index.findDistrict(spoken)).toBe(district);
+  });
+
+  it('finds a mandi the caller called a mandi', () => {
+    expect(index.find('लासलगाँव मंडी').best?.market).toBe('Lasalgaon(Vinchur)');
+  });
+
+  it('keeps a bare qualifier rather than stripping the name to nothing', () => {
+    // Someone who says only "मंडी" has given no name, and must not thereby
+    // match every market in the index.
+    expect(index.find('मंडी').best).toBeNull();
+  });
+});

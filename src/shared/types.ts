@@ -42,6 +42,14 @@ export interface PriceQuery {
 export interface PriceSource {
   name: string;
   getPrices(q: PriceQuery): Promise<PriceRecord[]>;
+  /**
+   * Every row the source holds right now, paged.
+   *
+   * Optional because the request path never needs it — a caller wants one
+   * crop at one mandi. The refresher does: filtering by crop is what left
+   * the store holding two thirds of a day upstream had published in full.
+   */
+  getAll?(options?: { maxPages?: number; spacingMs?: number }): Promise<PriceRecord[]>;
 }
 
 /** A market as held in the searchable index used for mandi matching. */

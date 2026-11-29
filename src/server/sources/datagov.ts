@@ -170,7 +170,40 @@ export class DataGovSource implements PriceSource {
     return this.inFlight.run(key, () => this.breaker.run(() => this.fetchWithRetries(q)));
   }
 
-  private async fetchWithRetries(q: PriceQuery): Promise<PriceRecord[]> {
+  /**
+   * Every row upstream holds right now, paged.
+   *
+   * `getPrices` must filter by commodity, and that shape quietly caps what
+   * this service can know: the refresher looped the top 30 crops in one
+   * state, so the store held 10,862 of the 14,912 rows upstream had for the
+   * same day. A caller asking about the other 4,050 was told, truthfully but
+   * uselessly, that no price had come in.
+   *
+   * Mandis also report through the day rather than at one moment, so the
+   * day's set keeps growing after the first fetch. Sweeping it unfiltered is
+   * both cheaper and more complete: about fifteen requests covers everything,
+   * against thirty that covered two thirds.
+   */
+  async getAll(options: { maxPages?: number; spacingMs?: number } = {}): Promise<PriceRecord[]> {
+    const maxPages = options.maxPages ?? 40;
+    const spacingMs = options.spacingMs ?? 1_500;
+
+    const all: PriceRecord[] = [];
+    for (let page = 0; page < maxPages; page += 1) {
+      const offset = page * this.limit;
+      if (page > 0) await this.sleep(spacingMs);
+
+      const rows = await this.breaker.run(() => this.fetchWithRetries(undefined, offset));
+      all.push(...rows);
+
+      // A short page is the last page.
+      if (rows.length < this.limit) break;
+    }
+
+    return all;
+  }
+
+  private async fetchWithRetries(q: PriceQuery | undefined, offset?: number): Promise<PriceRecord[]> {
     let lastError: unknown;
     let waitMs = 0;
 
@@ -182,7 +215,7 @@ export class DataGovSource implements PriceSource {
       }
 
       try {
-        return await this.fetchOnce(q);
+        return await this.fetchOnce(q, offset);
       } catch (err) {
         lastError = err;
         // A bad key or a retired resource will fail identically forever;
@@ -208,8 +241,8 @@ export class DataGovSource implements PriceSource {
     throw lastError instanceof Error ? lastError : new Error('upstream failed');
   }
 
-  private async fetchOnce(q: PriceQuery): Promise<PriceRecord[]> {
-    const url = this.buildUrl(q);
+  private async fetchOnce(q: PriceQuery | undefined, offset?: number): Promise<PriceRecord[]> {
+    const url = this.buildUrl(q, offset);
 
     // AbortSignal.timeout gives the whole request a hard ceiling, including
     // the time spent reading a slow body.
@@ -270,7 +303,7 @@ export class DataGovSource implements PriceSource {
    * never repaired: a guessed value spoken as an official price is worse than
    * no answer.
    */
-  private normalizeRows(rows: unknown[], q: PriceQuery): PriceRecord[] {
+  private normalizeRows(rows: unknown[], q: PriceQuery | undefined): PriceRecord[] {
     const fetchedAt = new Date().toISOString();
     const diagnostics: FetchDiagnostics = {
       received: rows.length,
@@ -281,9 +314,12 @@ export class DataGovSource implements PriceSource {
       implausible: {},
     };
 
-    const wantCommodity = matchKey(q.commodity);
-    const wantMarket = q.market === undefined ? null : matchKey(q.market);
-    const wantState = q.state === undefined ? null : matchKey(q.state);
+    // A sweep has nothing to match against: it wants every row upstream
+    // served, and the entity checks below exist only to catch the OR-matching
+    // that a *filtered* query provokes.
+    const wantCommodity = q === undefined ? null : matchKey(q.commodity);
+    const wantMarket = q?.market === undefined ? null : matchKey(q.market);
+    const wantState = q?.state === undefined ? null : matchKey(q.state);
 
     const out: PriceRecord[] = [];
 
@@ -297,7 +333,7 @@ export class DataGovSource implements PriceSource {
 
       // --- the tokenised-filter defence ---
       // Upstream matched these rows loosely; only exact entities may be served.
-      if (matchKey(row.commodity) !== wantCommodity) {
+      if (wantCommodity !== null && matchKey(row.commodity) !== wantCommodity) {
         diagnostics.wrongEntity += 1;
         continue;
       }
@@ -350,8 +386,8 @@ export class DataGovSource implements PriceSource {
     if (dropped > 0) {
       this.options.logger.debug(
         {
-          commodity: q.commodity,
-          market: q.market,
+          commodity: q?.commodity ?? '(sweep)',
+          market: q?.market,
           ...diagnostics,
         },
         'dropped upstream rows',
@@ -370,13 +406,19 @@ export class DataGovSource implements PriceSource {
    * own code, because an upstream market filter widens the result to every
    * mandi sharing a token rather than narrowing it.
    */
-  private buildUrl(q: PriceQuery): string {
+  private buildUrl(q: PriceQuery | undefined, offset?: number): string {
     const url = new URL(`${this.baseUrl}/${this.options.resourceId}`);
     url.searchParams.set('api-key', this.options.apiKey);
     url.searchParams.set('format', 'json');
     url.searchParams.set('limit', String(this.limit));
-    url.searchParams.set('filters[commodity]', clean(q.commodity));
-    if (q.state !== undefined) url.searchParams.set('filters[state]', clean(q.state));
+
+    // No query means the full sweep: every row, paged, unfiltered.
+    if (q !== undefined) {
+      url.searchParams.set('filters[commodity]', clean(q.commodity));
+      if (q.state !== undefined) url.searchParams.set('filters[state]', clean(q.state));
+    }
+    if (offset !== undefined && offset > 0) url.searchParams.set('offset', String(offset));
+
     return url.toString();
   }
 }

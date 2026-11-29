@@ -148,6 +148,29 @@ export class Refresher {
     let delayMs = this.baseDelayMs;
 
     try {
+      // One unfiltered sweep first, which is both cheaper and far more
+      // complete than the per-crop loop below: about fifteen requests brings
+      // back every row upstream holds, where thirty filtered ones brought
+      // back two thirds of them. Mandis also report through the day, so the
+      // day's set keeps growing long after the first fetch.
+      if (this.options.live.getAll !== undefined) {
+        queries += 1;
+        try {
+          const everything = await this.options.live.getAll({ spacingMs: delayMs });
+          recordsWritten += this.options.store.upsertMany(everything);
+          this.options.logger.info(
+            { rows: everything.length },
+            'full sweep complete',
+          );
+        } catch (err) {
+          failures += 1;
+          this.options.logger.warn(
+            { err: err instanceof Error ? err.message : err },
+            'full sweep failed — falling back to the per-crop pass',
+          );
+        }
+      }
+
       for (const state of this.options.states) {
         for (const commodity of this.options.commodities) {
           if (this.stopped) break;
