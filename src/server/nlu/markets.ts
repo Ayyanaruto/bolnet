@@ -246,6 +246,16 @@ export function nameVariants(market: string): string[] {
     // opening letter belongs to the qualifier instead of the place.
     const bare = clean(trimmed.replace(/\bAPMC\b/gi, ''));
     if (bare !== '' && bare !== trimmed) variants.add(bare);
+
+    // Callers say the place, not the full registered name: "पिंपळगाव" for
+    // Pimpalgaon Baswant, India's benchmark onion mandi, which returned
+    // nothing at all. The leading word is indexed too when the name has
+    // more than one, and is long enough to identify somewhere on its own.
+    // Where that word belongs to several mandis the usual ambiguity
+    // machinery asks which, rather than picking.
+    const words = (bare === '' ? trimmed : bare).split(/\s+/);
+    const lead = words[0] ?? '';
+    if (words.length > 1 && lead.length >= 4) variants.add(lead);
   }
 
   return [...variants];

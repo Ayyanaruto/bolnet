@@ -295,3 +295,27 @@ describe('the words a caller wraps a place name in', () => {
     expect(index.find('मंडी').best).toBeNull();
   });
 });
+
+describe('callers say the place, not the registered name', () => {
+  const wide = new MarketIndex([
+    ...MARKETS,
+    { market: 'APMC Pimpalgaon Baswant', district: 'Nashik', state: 'Maharashtra' },
+  ]);
+
+  /**
+   * Pimpalgaon Baswant is India's benchmark onion mandi and nobody says the
+   * second word. Before the leading word was indexed, "पिंपळगाव" returned
+   * nothing at all.
+   */
+  it('reaches a multi-word mandi by its leading word', () => {
+    const result = wide.find('पिंपळगाव');
+    const reached = [...(result.best === null ? [] : [result.best]), ...result.options];
+
+    expect(reached.map((m) => m.market)).toContain('APMC Pimpalgaon Baswant');
+  });
+
+  it('does not index a leading word too short to identify anywhere', () => {
+    // A three-letter first word would pull in half the index.
+    expect(nameVariants('Nav Bharat Market')).not.toContain('Nav');
+  });
+});
