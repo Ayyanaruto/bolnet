@@ -165,9 +165,15 @@ export class MandiPriceTool {
       // only while both actually trade the crop. Where one does and the other
       // does not, the menu is a question with one real answer, so it is
       // skipped and that mandi is used.
-      const stocking = match.options.filter(
+      //
+      // Only when the candidates genuinely answer to the name. A fuzzy set is
+      // a list of guesses, and narrowing it to the one that happens to stock
+      // the crop dresses a guess up as a fact: "वाशी" scored against three
+      // unrelated mandis, only Dharashiv had onion, and the caller was told
+      // Dharashiv's price as though they had asked for it.
+      const stocking = match.tier !== 'fuzzy' ? match.options.filter(
         (o) => this.deps.store.findLatest({ commodity, market: o.market, state: o.state }) !== null,
-      );
+      ) : [];
 
       if (stocking.length !== 1) {
         const options = (stocking.length > 1 ? stocking : match.options).slice(0, 3);
@@ -177,7 +183,7 @@ export class MandiPriceTool {
           options: options.map((o) => spokenName(o)),
         };
       }
-      match = { best: stocking[0] as MarketRef, options: [] };
+      match = { best: stocking[0] as MarketRef, options: [], tier: 'exact' };
     }
 
     if (match.best === null) {

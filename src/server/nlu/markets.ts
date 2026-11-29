@@ -39,6 +39,17 @@ export interface MatchResult {
   best: MarketRef | null;
   /** Up to 3 candidates, when no single market is clearly ahead. */
   options: MarketRef[];
+  /**
+   * How the candidates were reached.
+   *
+   * `exact` means they all genuinely answer to the name — the two Lasalgaon
+   * yards, the three Pune yards, the mandis inside a named district. `fuzzy`
+   * means the spelling merely scored well, and the caller may have said
+   * something this index does not hold at all. The difference decides how
+   * much a reader of this result is allowed to do with it: narrowing a fuzzy
+   * set down to one and answering from it dresses a guess up as a fact.
+   */
+  tier: 'exact' | 'fuzzy';
 }
 
 /** Where the conversation already is, used to break ties the way a person would. */
@@ -73,6 +84,7 @@ function pick(
   lossy: { query: string } | null = null,
 ): MatchResult | null {
   if (candidates.length === 0) return null;
+  const exact = (r: Omit<MatchResult, 'tier'>): MatchResult => ({ ...r, tier: 'exact' });
 
   // A lone candidate used to be returned unconditionally, which is how a
   // caller who had been discussing Maharashtra asked for ठाणे (Thane) and was
@@ -97,9 +109,9 @@ function pick(
     // opposed to a different place sharing a consonant frame (`thane`/`theni`).
     // Uncorroborated, it becomes a question instead of a claim.
     if (lossy === null || stateCorroborated || nameSpelledLike(lossy.query, only)) {
-      return { best: only, options: [] };
+      return exact({ best: only, options: [] });
     }
-    return { best: null, options: [only] };
+    return exact({ best: null, options: [only] });
   }
 
   // The conversation's own state is strong evidence: a caller discussing
@@ -114,7 +126,7 @@ function pick(
     if (sameDistrict.length > 0) narrowed = sameDistrict;
   }
 
-  if (narrowed.length === 1) return { best: narrowed[0] as MarketRef, options: [] };
+  if (narrowed.length === 1) return exact({ best: narrowed[0] as MarketRef, options: [] });
 
   // All in one district: prefer the market whose whole name was said, so
   // "पुणे" gives APMC Pune rather than a menu of the three Pune yards.
@@ -122,13 +134,13 @@ function pick(
     (c) => sameText(c.district, narrowed[0]?.district) && sameText(c.state, narrowed[0]?.state),
   );
   if (oneDistrict) {
-    const exact = exactNameMatches.find((e) =>
+    const exactName = exactNameMatches.find((e) =>
       narrowed.some((n) => sameText(n.market, e.market) && sameText(n.district, e.district)),
     );
-    if (exact !== undefined) return { best: exact, options: [] };
+    if (exactName !== undefined) return exact({ best: exactName, options: [] });
   }
 
-  if (narrowed.length <= MAX_OPTIONS) return { best: null, options: [...narrowed] };
+  if (narrowed.length <= MAX_OPTIONS) return exact({ best: null, options: [...narrowed] });
 
   // Too many to read out; let ranking try to separate them.
   return null;
@@ -318,10 +330,10 @@ export class MarketIndex {
    */
   find(spoken: string, context: MatchContext = {}): MatchResult {
     const words = stripPlaceWords(spoken);
-    if (words === '') return { best: null, options: [] };
+    if (words === '') return { best: null, options: [], tier: 'exact' };
 
     const { latin, skeleton: bones } = matchForms(words);
-    if (latin === '') return { best: null, options: [] };
+    if (latin === '') return { best: null, options: [], tier: 'exact' };
 
     // Two exact tiers, strongest first: the spelling, then the consonant
     // frame. Each gathers candidates from full names *and* bracketed parts
@@ -405,14 +417,15 @@ export class MarketIndex {
         (context.preferState !== undefined && sameText(top2.market.state, context.preferState)) ||
         nameSpelledLike(latin, top2.market)
       ) {
-        return { best: top2.market, options: [] };
+        return { best: top2.market, options: [], tier: 'fuzzy' };
       }
-      return { best: null, options: [top2.market] };
+      return { best: null, options: [top2.market], tier: 'fuzzy' };
     }
 
     return {
       best: null,
       options: dedupeByMarket(preferred.map((s) => s.market)).slice(0, MAX_OPTIONS),
+      tier: 'fuzzy',
     };
   }
 
@@ -450,13 +463,13 @@ export class MarketIndex {
     // A district's mandis are only an answer if they are where the caller is.
     if (context.preferState !== undefined) {
       const inState = markets.filter((m) => sameText(m.state, context.preferState));
-      if (inState.length === 0) return { best: null, options: [] };
+      if (inState.length === 0) return { best: null, options: [], tier: 'exact' };
       markets = inState;
     }
 
-    if (markets.length === 0) return { best: null, options: [] };
-    if (markets.length === 1) return { best: markets[0] as MarketRef, options: [] };
-    return { best: null, options: markets.slice(0, MAX_OPTIONS) };
+    if (markets.length === 0) return { best: null, options: [], tier: 'exact' };
+    if (markets.length === 1) return { best: markets[0] as MarketRef, options: [], tier: 'exact' };
+    return { best: null, options: markets.slice(0, MAX_OPTIONS), tier: 'exact' };
   }
 
   /**

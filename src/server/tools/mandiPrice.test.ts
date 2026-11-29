@@ -759,3 +759,24 @@ describe('two yards answering to one name', () => {
     expect(result.speak).toContain('1,400');
   });
 });
+
+describe('narrowing by the data is not a licence to guess', () => {
+  /**
+   * Narrowing an ambiguous match to the one mandi that stocks the crop is
+   * right when the candidates genuinely answer to the name, and wrong when
+   * they merely scored well. "वाशी" fuzzily reached Krushna Krishi Bazar,
+   * Parvathipuram and Dharashiv; only Dharashiv had onion, so the narrowing
+   * answered a caller asking about Vashi with Dharashiv's price as fact.
+   */
+  const unrelated = [
+    makeRecord({ market: 'APMC Dharashiv', district: 'Dharashiv', commodity: 'Onion', modalPrice: 2350, source: 'seed' }),
+    makeRecord({ market: 'Parvathipuram APMC', district: 'Parvathipuram', state: 'Andhra Pradesh', commodity: 'Paddy(Common)', modalPrice: 2200, source: 'seed' }),
+  ];
+
+  it('will not answer a fuzzy name with the one candidate that stocks the crop', async () => {
+    const result = await tool(unrelated).handle({ commodity: 'प्याज़', market: 'वाशी' });
+
+    expect(result.status).not.toBe('ok');
+    expect(result.speak).not.toContain('2,350');
+  });
+});
