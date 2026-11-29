@@ -21,6 +21,7 @@ import { matchKey } from '../normalize.js';
 // so Devanagari handed to it directly comes back empty. matchForms
 // transliterates first, which is what makes "कांदे" reach "knd" at all.
 import { matchForms } from './transliterate.js';
+import { spellingDistance, spellingIsClose } from './spelling.js';
 
 const CommodityEntry = z.object({
   canonical: z.string().min(1),
@@ -34,6 +35,18 @@ const CommodityFile = z.object({
 });
 
 export type CommodityEntry = z.infer<typeof CommodityEntry>;
+
+/**
+ * How far a word may be from a crop name and still be worth asking about.
+ *
+ * Looser than the matching threshold on purpose. A suggestion costs the
+ * caller one short question and costs nothing if it is wrong, so the bar for
+ * "worth asking" sits well below the bar for "safe to answer with".
+ */
+const SUGGEST_CEILING = 0.45;
+
+/** Below this many romanised characters, a word is close to every crop. */
+const MIN_SUGGEST_LENGTH = 4;
 
 export class CommodityDictionary {
   /** matchKey(synonym) → entry. */
@@ -85,6 +98,60 @@ export class CommodityDictionary {
     const bones = matchForms(term).skeleton;
     if (bones.length < 3) return null;
     return this.bySkeleton.get(bones) ?? null;
+  }
+
+  /**
+   * The crops a mis-heard word might have been.
+   *
+   * `lookup` is deliberately strict: it will not guess, because quoting the
+   * price of the wrong crop is worse than admitting the word was not caught.
+   * That strictness is right for answering and wrong for giving up. The
+   * callers this line is for are outdoors, on bad lines, and speaking a
+   * dialect the recogniser was not tuned on, so "not found" is very often a
+   * crop we hold under a spelling one vowel away.
+   *
+   * These are offered back as a question, never used as an answer.
+   */
+  suggest(term: string, limit = 2): CommodityEntry[] {
+    const spoken = matchForms(term).latin;
+    // A very short word is close to everything: "हाँ" scored against the
+    // dictionary offered धान and चना, so answering a question with "yes"
+    // would have been met with "did you mean paddy?".
+    if (spoken.length < MIN_SUGGEST_LENGTH) return [];
+
+    const scored = new Map<string, { entry: CommodityEntry; distance: number }>();
+
+    for (const entry of this.entries) {
+      // Score against every name the crop answers to, keeping its best.
+      for (const name of [entry.canonical, entry.hi, ...entry.synonyms]) {
+        const candidate = matchForms(name).latin;
+        if (candidate.length < 3) continue;
+
+        if (spellingIsClose(spoken, candidate)) {
+          scored.set(entry.canonical, { entry, distance: 0 });
+          continue;
+        }
+
+        // The opening consonant survives every romanisation of a word, so a
+        // candidate that starts elsewhere is a different word that merely
+        // scores well: "नहीं" sat 0.40 from "गहूँ", which would have answered
+        // a caller saying no with "did you mean wheat?".
+        if (spoken[0] !== candidate[0]) continue;
+
+        const distance = spellingDistance(spoken, candidate);
+        if (distance > SUGGEST_CEILING) continue;
+
+        const best = scored.get(entry.canonical);
+        if (best === undefined || distance < best.distance) {
+          scored.set(entry.canonical, { entry, distance });
+        }
+      }
+    }
+
+    return [...scored.values()]
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, limit)
+      .map((s) => s.entry);
   }
 
   /** The canonical upstream name for a term, or null if unknown. */

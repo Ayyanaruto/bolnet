@@ -25,6 +25,7 @@ import Fuse, { type IFuseOptions } from 'fuse.js';
 import type { MarketRef } from '../../shared/types.js';
 import { matchForms } from './transliterate.js';
 import { clean, matchKey } from '../normalize.js';
+import { spellingDistance, spellingIsClose } from './spelling.js';
 
 interface IndexedMarket extends MarketRef {
   /** Romanised forms: the full name first, then each bracketed component. */
@@ -163,6 +164,14 @@ const MAX_OPTIONS = 3;
  */
 const MIN_FUZZY_LENGTH = 4;
 
+/**
+ * How far a spoken name may sit from a mandi and still be worth asking about.
+ *
+ * Deliberately looser than SCORE_CEILING, which governs answering. A wrong
+ * suggestion costs one short question; a wrong answer costs a farmer a trip.
+ */
+const SUGGEST_CEILING = 0.45;
+
 const FUSE_OPTIONS: IFuseOptions<IndexedMarket> = {
   includeScore: true,
   keys: [
@@ -190,6 +199,13 @@ export function nameVariants(market: string): string[] {
   for (const part of full.split(/[()]/)) {
     const trimmed = clean(part);
     if (trimmed !== '') variants.add(trimmed);
+
+    // Roughly half the records carry an APMC token the caller never says,
+    // and it is usually the first word. Indexing the name without it keeps
+    // "पुना" scoring against `pune` rather than against `apmc pune`, whose
+    // opening letter belongs to the qualifier instead of the place.
+    const bare = clean(trimmed.replace(/\bAPMC\b/gi, ''));
+    if (bare !== '' && bare !== trimmed) variants.add(bare);
   }
 
   return [...variants];
@@ -440,6 +456,41 @@ export class MarketIndex {
     return null;
   }
 
+  /**
+   * The mandis a mis-heard name might have been.
+   *
+   * `find` is strict by design and returns nothing rather than a guess. That
+   * is right for answering and wrong for giving up: on a bad line the name
+   * that failed is usually a mandi we hold, a syllable away. These are
+   * offered back as a question and never used as an answer.
+   */
+  suggest(spoken: string, limit = 2): MarketRef[] {
+    const { latin } = matchForms(clean(spoken));
+    if (latin.replace(/\s/g, '').length < MIN_FUZZY_LENGTH) return [];
+
+    const scored: Array<{ market: MarketRef; distance: number }> = [];
+
+    for (const indexed of this.indexed) {
+      let best = Infinity;
+      for (const candidate of indexed.latins) {
+        // The opening consonant survives romanisation, so a candidate that
+        // starts elsewhere scores well only by coincidence.
+        if (candidate[0] !== latin[0]) continue;
+        best = Math.min(best, spellingDistance(latin, candidate));
+      }
+      if (best <= SUGGEST_CEILING) {
+        scored.push({
+          market: { market: indexed.market, district: indexed.district, state: indexed.state },
+          distance: best,
+        });
+      }
+    }
+
+    return dedupeByMarket(
+      scored.sort((a, b) => a.distance - b.distance).map((s) => s.market),
+    ).slice(0, limit);
+  }
+
   /** Every market in the index, for diagnostics. */
   list(): MarketRef[] {
     return this.indexed.map((m) => ({
@@ -460,82 +511,11 @@ function push(map: Map<string, MarketRef[]>, key: string, value: MarketRef): voi
 function skeletonOf(latin: string): string {
   return latin.replace(/[aeiou\s]/g, '');
 }
-
-/**
- * Whether two romanisations are plausibly the same name spoken differently.
- *
- * Edit distance alone cannot decide this, which is worth recording because it
- * looks like it should. Measured against real pairs from the index:
- *
- *   indaur / indore     0.50  — the same city
- *   kota   / kotadvara  0.56  — two different places
- *   yevala / yeola      0.33  — the same town
- *   yevala / yaval      0.33  — two different towns
- *
- * The distributions overlap, so no threshold exists. What does separate them
- * is how Devanagari romanises: a transliteration variant keeps the word's
- * length and its opening vowel (इंदौर → indaur/indore), while a collision in
- * the consonant frame changes one or both (ठाणे → thane vs Theni → theni).
- */
-const MAX_LENGTH_DRIFT = 2;
-
-/**
- * Collapses the romanisation choices that carry no meaning.
- *
- * Devanagari diphthongs have two Latin spellings each and both are in common
- * use: बौध is written `boudh` by the data and romanises to `bauddh` from
- * speech. Gemination is optional in the same way — one writer's `Lasalgaon`
- * is another's `Lassalgaon`. Neither difference ever distinguishes two
- * places, so both are normalised away before anything is compared.
- */
-function canonicalSpelling(word: string): string {
-  return word
-    .replace(/au/g, 'o')
-    .replace(/ou/g, 'o')
-    .replace(/ai/g, 'e')
-    .replace(/ee/g, 'i')
-    .replace(/oo/g, 'u')
-    // Doubled consonants, after the vowel pairs above are already handled.
-    .replace(/([bcdfgjklmnpqrstvwxyz])\1+/g, '$1');
-}
-
-/** The first vowel, which a romanisation variant preserves. */
-function firstVowel(word: string): string {
-  return /[aeiou]/.exec(word)?.[0] ?? '';
-}
-
 /** True when the query is spelled like any of a market's own name forms. */
 function nameSpelledLike(query: string, market: Pick<MarketRef, 'market'>): boolean {
   return nameVariants(market.market).some((v) => spellingIsClose(query, matchForms(v).latin));
 }
 
-function spellingIsClose(rawA: string, rawB: string): boolean {
-  if (rawA === '' || rawB === '') return false;
-  if (rawA === rawB) return true;
-
-  const a = canonicalSpelling(rawA);
-  const b = canonicalSpelling(rawB);
-  if (a === b) return true;
-  // Three independent signals, all of which a transliteration variant keeps
-  // and a coincidence usually breaks. Each is load-bearing: dropping the
-  // consonant frame let "मध्य प्रदेश" reach Andhra Pradesh and "जलगाँव" reach
-  // Jamnagar; dropping the first vowel let ठाणे reach Theni; dropping the
-  // length let ठाणे reach Thanesar and कोटा reach Kotadwara.
-  if (Math.abs(a.length - b.length) > MAX_LENGTH_DRIFT) return false;
-  if (firstVowel(a) !== firstVowel(b)) return false;
-  return consonantFrame(a) === consonantFrame(b);
-}
-
-/**
- * The consonant frame, with aspiration and spacing normalised away.
- *
- * Romanisations of the same Devanagari disagree about the `h` that marks an
- * aspirated consonant — नासिक is written both `nasik` and `nashik` — so the
- * `h` is dropped. Everything else about the frame must agree.
- */
-function consonantFrame(latin: string): string {
-  return latin.replace(/[aeiouh\s]/g, '');
-}
 
 /**
  * Collapses markets that would read identically to a caller. Offering

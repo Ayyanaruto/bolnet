@@ -40,8 +40,11 @@ describe('nameVariants', () => {
     ]);
   });
 
-  it('leaves a plain name alone', () => {
-    expect(nameVariants('APMC Pune')).toEqual(['APMC Pune']);
+  it('also yields the name without its APMC token', () => {
+    // Roughly half the records carry APMC and no caller says it. Indexing the
+    // bare name keeps "पुना" scoring against `pune` rather than `apmc pune`,
+    // whose first letter belongs to the qualifier instead of the place.
+    expect(nameVariants('APMC Pune')).toEqual(['APMC Pune', 'Pune']);
   });
 });
 

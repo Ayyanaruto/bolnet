@@ -28,6 +28,7 @@ import type { MarketIndex } from '../nlu/markets.js';
 import type { PriceStore } from '../sources/store.js';
 import type { AnswerBuilder } from '../answer/builder.js';
 import { answerForRecord } from '../core/answerForRecord.js';
+import { detailsLine, priceDetails, type PriceDetails } from '../answer/facts.js';
 import { listName } from '../answer/listName.js';
 
 /** What the agent sends. Raw words, in whatever script the caller used. */
@@ -50,7 +51,9 @@ export type ToolStatus =
   /** Answered with the crops a mandi carries rather than one price. */
   | 'crops_here'
   /** Answered with the mandis that have a crop rather than one price. */
-  | 'markets_here';
+  | 'markets_here'
+  /** Heard something close to a real name and is asking which was meant. */
+  | 'confirm';
 
 /** What the agent sends when a caller asks what a mandi has. */
 export const CropsAtMandiRequest = z.object({
@@ -83,6 +86,15 @@ export interface MandiPriceResponse {
   options?: string[];
   record?: PriceRecord;
   freshness?: Freshness;
+  /**
+   * Everything behind the answer: the day's low and high, the average, the
+   * variety and grade, how old the date is. The agent is given this so that a
+   * follow-up it was not scripted for is answered from the record rather than
+   * from its own imagination.
+   */
+  details?: PriceDetails;
+  /** The same facts as one line, which is what a template can carry. */
+  facts?: string;
 }
 
 /**
@@ -118,7 +130,17 @@ export class MandiPriceTool {
     // --- the crop ---
     const commodity = dictionary.canonicalName(request.commodity);
     if (commodity === null) {
-      return { status: 'not_found', speak: answers.commodityNotFound() };
+      // A word we could not place is very often a crop we hold, one vowel
+      // away, said into wind. Asking costs the caller one short turn; a flat
+      // refusal costs them the call.
+      const guess = dictionary.suggest(request.commodity, 1)[0];
+      return guess === undefined
+        ? { status: 'not_found', speak: answers.commodityNotFound() }
+        : {
+            status: 'confirm',
+            speak: answers.didYouMeanCrop(guess.canonical),
+            options: [guess.hi],
+          };
     }
 
     // --- the mandi ---
@@ -147,7 +169,14 @@ export class MandiPriceTool {
     }
 
     if (match.best === null) {
-      return { status: 'not_found', speak: answers.marketNotFound() };
+      const near = markets.suggest(request.market, 2);
+      return near.length === 0
+        ? { status: 'not_found', speak: answers.marketNotFound() }
+        : {
+            status: 'confirm',
+            speak: answers.didYouMeanMarket(near),
+            options: near.map((o) => spokenName(o)),
+          };
     }
 
     const market = match.best;
@@ -183,6 +212,7 @@ export class MandiPriceTool {
     // number in the request.
     const previous = this.previousRecord(commodity, previousMarket, market);
     const { reply, status } = answerForRecord(answers, record, previous);
+    const details = priceDetails(result.records, this.deps.dictionary, new Date(this.now()));
 
     this.deps.logger.info(
       {
@@ -200,6 +230,7 @@ export class MandiPriceTool {
       speak: reply,
       record,
       ...(result.freshness === null ? {} : { freshness: result.freshness }),
+      ...(details === null ? {} : { details, facts: detailsLine(details) }),
     };
   }
 
@@ -226,7 +257,14 @@ export class MandiPriceTool {
       };
     }
     if (match.best === null) {
-      return { status: 'not_found', speak: answers.marketNotFound() };
+      const near = markets.suggest(request.market, 2);
+      return near.length === 0
+        ? { status: 'not_found', speak: answers.marketNotFound() }
+        : {
+            status: 'confirm',
+            speak: answers.didYouMeanMarket(near),
+            options: near.map((o) => spokenName(o)),
+          };
     }
 
     const crops = store.commoditiesAtMarket(match.best.market, 12);

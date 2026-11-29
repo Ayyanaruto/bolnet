@@ -268,6 +268,33 @@ export class AnswerBuilder {
   }
 
   /**
+   * Heard something close to a crop and asks rather than guessing.
+   *
+   * The callers this line is for are outdoors, on bad lines, speaking
+   * dialects the recogniser was not tuned on. "यह फसल नहीं मिली" ends the
+   * call; naming the nearest crop as a question keeps it going, and costs one
+   * short turn when the guess is wrong.
+   */
+  didYouMeanCrop(canonical: string): string {
+    return `क्या आपका मतलब ${cropName(canonical, this.dictionary)} है?`;
+  }
+
+  /**
+   * Heard something close to a mandi and asks rather than guessing.
+   *
+   * The counterpart to didYouMeanCrop, and the reason both exist: "लासलगाव"
+   * without its nasal, "पुना" for Pune, "खेड़" for Khed. The matcher refuses
+   * these on purpose, because answering a near miss as though it were certain
+   * is how a price from the wrong district gets read out as fact. Asking is
+   * the move that is both safe and useful.
+   */
+  didYouMeanMarket(options: readonly { market: string }[]): string {
+    const named = options.slice(0, 2).map((o) => marketName(o));
+    if (named.length === 1) return `क्या आपका मतलब ${named[0] as string} मंडी है?`;
+    return `क्या आपका मतलब ${named[0] as string} है, या ${named[1] as string}?`;
+  }
+
+  /**
    * The caller named a place we cannot find.
    *
    * Distinct from "no prices there": this one means the area was never

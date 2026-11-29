@@ -612,3 +612,97 @@ describe('a region the caller named is never quietly dropped', () => {
     expect(result.status).toBe('markets_here');
   });
 });
+
+describe('a near miss is a question, not a refusal', () => {
+  /**
+   * The callers this line is for are outdoors, on bad lines, speaking
+   * dialects the recogniser was not tuned on. Refusing anything not matched
+   * exactly ends those calls. Asking costs one short turn when wrong, and
+   * saves the call when right — but it is always a question, never an answer,
+   * because answering a near miss as fact is how a price from the wrong
+   * district gets read out as though it were certain.
+   */
+  it.each([
+    ['प्याच', 'प्याज़'],
+    ['गेहु', 'गेहूँ'],
+    ['लसुन', 'लहसुन'],
+  ])('asks whether %s meant %s', async (spoken, expected) => {
+    const result = await tool().handle({ commodity: spoken, market: 'लासलगाँव' });
+
+    // Either the matcher caught the crop outright, or it asks which was
+    // meant. What must never happen is "that crop does not exist".
+    if (result.status === 'confirm') {
+      expect(result.speak).toContain(expected);
+      expect(result.speak).toContain('क्या आपका मतलब');
+    } else {
+      // Resolved. Whether this mandi stocks it is a separate question.
+      expect(result.status).not.toBe('not_found');
+    }
+  });
+
+  it('asks about a mandi heard without its nasal', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'लासलगाव' });
+
+    expect(['ok', 'confirm']).toContain(result.status);
+    expect(result.speak).toContain('Lasalgaon');
+  });
+
+  it('still refuses a word that is no crop at all', async () => {
+    const result = await tool().handle({ commodity: 'xyzzy', market: 'लासलगाँव' });
+    expect(result.status).toBe('not_found');
+  });
+
+  it('does not offer a crop for a yes or a no', async () => {
+    // "हाँ" scored close to धान and चना before the length floor went in, so
+    // answering a question with "yes" was met with "did you mean paddy?".
+    for (const word of ['हाँ', 'नहीं']) {
+      const result = await tool().handle({ commodity: word, market: 'लासलगाँव' });
+      expect(result.status, word).toBe('not_found');
+    }
+  });
+});
+
+describe('the facts behind the answer', () => {
+  /**
+   * Asked on a real call what grade the tomatoes were, the agent said the
+   * government record does not carry grades. Every row carries a variety and
+   * a grade; the agent had simply never been given them, and filled the gap
+   * with a confident guess. It now receives the row in full.
+   */
+  it('returns the detail the spoken sentence leaves out', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+
+    expect(result.status).toBe('ok');
+    expect(result.details).toBeDefined();
+    expect(result.details?.grade).toBeTruthy();
+    expect(result.details?.variety).toBeTruthy();
+    expect(result.details?.minPrice).toBe(1200);
+    expect(result.details?.maxPrice).toBe(3400);
+    expect(result.details?.averagePrice).toBe(2800);
+    expect(result.details?.arrivalDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(result.details?.ageDays).toBeGreaterThanOrEqual(0);
+  });
+
+  it('hands the agent a line it can answer from, marked not to read out', async () => {
+    const result = await tool().handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+
+    expect(result.facts).toContain('REFERENCE');
+    expect(result.facts).toContain('grade=');
+    expect(result.facts).toContain('lowest=1200');
+    expect(result.facts).toContain('highest=3400');
+    expect(result.facts).toContain('average=');
+  });
+
+  it('reports the lowest and highest across every variety, not just the quoted row', async () => {
+    const twoVarieties = [
+      makeRecord({ market: 'APMC Nashik', district: 'Nashik', commodity: 'Onion', variety: 'Local', modalPrice: 2000, minPrice: 1800, maxPrice: 2200, source: 'seed' }),
+      makeRecord({ market: 'APMC Nashik', district: 'Nashik', commodity: 'Onion', variety: 'Red', modalPrice: 3000, minPrice: 900, maxPrice: 5000, source: 'seed' }),
+    ];
+    const result = await tool(twoVarieties).handle({ commodity: 'प्याज़', market: 'नाशिक' });
+
+    expect(result.details?.minPrice).toBe(900);
+    expect(result.details?.maxPrice).toBe(5000);
+    expect(result.details?.averagePrice).toBe(2500);
+    expect(result.details?.varieties).toHaveLength(2);
+  });
+});
