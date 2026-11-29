@@ -46,6 +46,10 @@ const SeedFile = z.object({
   sourceName: z.string(),
   /** Free text describing where the rows came from, shown in diagnostics. */
   provenance: z.string().optional(),
+  /** When data.gov.in last refreshed the resource, by its own report. */
+  upstreamUpdatedAt: z.string().nullish(),
+  /** How many rows it held then, before this app's plausibility gate. */
+  upstreamTotal: z.number().nullish(),
   records: z.array(z.unknown()),
 });
 
@@ -54,6 +58,9 @@ export interface SeedLoadResult {
   loaded: number;
   skipped: number;
   builtAt?: string;
+  /** data.gov.in's own last-refreshed timestamp, when the seed recorded it. */
+  upstreamUpdatedAt?: string | null;
+  upstreamTotal?: number | null;
   detail?: string;
 }
 
@@ -104,7 +111,14 @@ export function loadSeedIfNeeded(
   const loadedEdition = store.newestSeedBuiltAt();
   const refreshing = !store.isEmpty;
   if (refreshing && (loadedEdition === null || loadedEdition >= fetchedAt)) {
-    return { status: 'store-not-empty', loaded: 0, skipped: 0, builtAt: fetchedAt };
+    return {
+      status: 'store-not-empty',
+      loaded: 0,
+      skipped: 0,
+      builtAt: fetchedAt,
+      upstreamUpdatedAt: file.data.upstreamUpdatedAt ?? null,
+      upstreamTotal: file.data.upstreamTotal ?? null,
+    };
   }
 
   const records: PriceRecord[] = [];
@@ -157,5 +171,7 @@ export function loadSeedIfNeeded(
     loaded,
     skipped,
     builtAt: file.data.builtAt,
+    upstreamUpdatedAt: file.data.upstreamUpdatedAt ?? null,
+    upstreamTotal: file.data.upstreamTotal ?? null,
   };
 }

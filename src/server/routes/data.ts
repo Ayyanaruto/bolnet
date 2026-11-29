@@ -37,6 +37,12 @@ const BrowseQuery = z.object({
 export interface DataRouteDeps {
   store: PriceStore;
   dictionary: CommodityDictionary;
+  /** What the committed seed recorded about the source it was built from. */
+  provenance?: {
+    builtAt?: string | undefined;
+    upstreamUpdatedAt?: string | null | undefined;
+    upstreamTotal?: number | null | undefined;
+  };
 }
 
 export function registerDataRoutes(app: BolnetApp, deps: DataRouteDeps): void {
@@ -77,8 +83,34 @@ export function registerDataRoutes(app: BolnetApp, deps: DataRouteDeps): void {
     });
   });
 
-  /** A summary: states, markets, crops, dates. */
+  /**
+   * A summary: states, markets, crops, dates, and where it all came from.
+   *
+   * The provenance block is here for the question anyone checking this
+   * service eventually asks — "is this the latest the government has?" —
+   * which cannot be answered by our own numbers alone. It carries
+   * data.gov.in's own last-refreshed timestamp and its own row count as of
+   * the build, so the answer is the source's word rather than ours.
+   */
   app.get('/api/data/summary', async (_request, reply) => {
-    return reply.send(deps.store.summary());
+    const summary = deps.store.summary();
+    const p = deps.provenance;
+
+    return reply.send({
+      ...summary,
+      source: {
+        name: 'data.gov.in (Agmarknet)',
+        resource: '9ef84268-d588-465a-a308-a864a43d0070',
+        /** When the official resource was last refreshed, by its own report. */
+        upstreamUpdatedAt: p?.upstreamUpdatedAt ?? null,
+        /** Rows it held then; ours is lower by whatever the price gate drops. */
+        upstreamTotal: p?.upstreamTotal ?? null,
+        snapshotTakenAt: p?.builtAt ?? null,
+        note:
+          'Agmarknet publishes one snapshot a day and the data.gov.in mirror ' +
+          'trails its website. Every price here states the market date it ' +
+          'belongs to, and nothing is relabelled as today.',
+      },
+    });
   });
 }

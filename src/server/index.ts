@@ -58,7 +58,15 @@ async function main(): Promise<void> {
       token: config.BOLNET_TOOL_TOKEN,
       metrics: data.metrics,
     },
-    data: { store: data.store, dictionary: data.dictionary },
+    data: {
+      store: data.store,
+      dictionary: data.dictionary,
+      provenance: {
+        builtAt: data.seedResult.builtAt,
+        upstreamUpdatedAt: data.seedResult.upstreamUpdatedAt,
+        upstreamTotal: data.seedResult.upstreamTotal,
+      },
+    },
     metrics: data.metrics,
     // In the built image the server sits at dist/server/, the client at
     // dist/client/ — resolve relative to this file rather than the cwd.

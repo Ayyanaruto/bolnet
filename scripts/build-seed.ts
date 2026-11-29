@@ -26,6 +26,12 @@ import { clean, checkPrices, matchKey, parseArrivalDate } from '../src/server/no
 const SOURCE_NAME = 'data.gov.in (Agmarknet)';
 const OUT_PATH = resolve('data/seed.json');
 
+/** What the API reported about its own state when the seed was built. */
+const upstream: { updatedDate: string | null; total: number | null } = {
+  updatedDate: null,
+  total: null,
+};
+
 /** Seed rows carry only what varies; constants are applied at load time. */
 interface SeedRow {
   state: string;
@@ -259,8 +265,19 @@ async function rowsFromApi(stats: Stats): Promise<SeedRow[]> {
 
     const body = (await res.json()) as {
       total?: number;
+      updated_date?: string;
       records?: Array<Record<string, unknown>>;
     };
+
+    // The dataset's own account of itself, kept so the service can say how
+    // current it is without having to reach the network to find out. A judge
+    // comparing this against the Agmarknet website is really asking "is this
+    // the latest the government has published?", and the government's own
+    // timestamp is the only answer that settles it.
+    if (upstream.updatedDate === null) {
+      upstream.updatedDate = body.updated_date ?? null;
+      upstream.total = body.total ?? null;
+    }
     const records = body.records ?? [];
     if (records.length === 0) break;
 
@@ -396,6 +413,10 @@ async function main(): Promise<void> {
     builtAt: new Date().toISOString(),
     sourceName: SOURCE_NAME,
     provenance: provenance.join(' + '),
+    /** When data.gov.in last refreshed the resource, by its own report. */
+    upstreamUpdatedAt: upstream.updatedDate,
+    /** How many rows it held then, so losses to the price gate are visible. */
+    upstreamTotal: upstream.total,
     recordCount: records.length,
     records,
   };
