@@ -256,9 +256,23 @@ export class DataGovSource implements PriceSource {
       });
     } catch (err) {
       // Network errors and timeouts are both worth retrying.
-      throw new TransientUpstreamError(
-        err instanceof Error ? `fetch failed: ${err.message}` : 'fetch failed',
-      );
+      //
+      // Node collapses every connection-level failure into the single word
+      // "fetch failed" and hides the real reason on `cause`. Production spent
+      // seven hours reporting "fetch failed: fetch failed" on every cycle,
+      // which says nothing about whether the host was refusing us, timing us
+      // out, or failing TLS. The cause is unwrapped here so the next outage
+      // is diagnosable from the logs instead of by guesswork.
+      const cause = err instanceof Error ? (err.cause as { code?: string; message?: string } | undefined) : undefined;
+      const detail = [
+        err instanceof Error ? err.message : 'fetch failed',
+        cause?.code,
+        cause?.message,
+      ]
+        .filter((part) => part !== undefined && part !== '')
+        .join(' / ');
+
+      throw new TransientUpstreamError(`fetch failed: ${detail}`);
     }
 
     if (!response.ok) {

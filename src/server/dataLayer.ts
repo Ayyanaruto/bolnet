@@ -16,7 +16,7 @@ import { PriceStore } from './sources/store.js';
 import { DataGovSource } from './sources/datagov.js';
 import { CircuitBreaker } from './sources/breaker.js';
 import { Refresher } from './sources/refresher.js';
-import { loadSeedIfEmpty, type SeedLoadResult } from './sources/seed.js';
+import { loadSeedIfNeeded, type SeedLoadResult } from './sources/seed.js';
 import { PriceService } from './core/priceService.js';
 import { CommodityDictionary, loadCommodityDictionary } from './nlu/commodities.js';
 import { MarketIndex } from './nlu/markets.js';
@@ -83,7 +83,7 @@ export function buildDataLayer(options: DataLayerOptions): DataLayer {
   // Cold start: fill an empty store so a keyless clone can answer immediately.
   // A store that already holds data is left alone, so a restart never buries
   // fresh prices under the committed file.
-  const seedResult = loadSeedIfEmpty(store, seedPath, logger);
+  const seedResult = loadSeedIfNeeded(store, seedPath, logger);
 
   const metrics = new Metrics();
   const breaker = new CircuitBreaker({ threshold: 3, resetMs: 60_000 });

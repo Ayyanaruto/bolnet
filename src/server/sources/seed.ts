@@ -3,7 +3,13 @@
  *
  * The hackathon rule is that a fresh clone with no key and no network must
  * still answer a caller. That is what this file is for: `data/seed.json` is
- * committed, and loaded once into an empty store on first start.
+ * committed, and loaded into an empty store on first start.
+ *
+ * It is also re-applied when the committed file is newer than the edition
+ * already loaded. Guarding only on emptiness meant a container that had ever
+ * started could never receive a better seed, which mattered the day the
+ * snapshot grew from 10,862 rows and 997 markets to 14,863 and 1,623: the fix
+ * was committed, deployed, and had no effect at all on the running store.
  *
  * Seeded rows keep `source: 'seed'` for their whole life in the store, so the
  * badge says "Seed · {date}" and the spoken answer still states the market's
@@ -15,7 +21,7 @@ import { z } from 'zod';
 import type { Logger } from 'pino';
 import type { PriceRecord } from '../../shared/types.js';
 import { checkPrices } from '../normalize.js';
-import type { PriceStore } from './store.js';
+import { PriceStore } from './store.js';
 
 /**
  * Seed rows omit `unit`, `source`, `sourceName` and `fetchedAt`, which are
@@ -44,7 +50,7 @@ const SeedFile = z.object({
 });
 
 export interface SeedLoadResult {
-  status: 'loaded' | 'store-not-empty' | 'missing' | 'unreadable';
+  status: 'loaded' | 'refreshed' | 'store-not-empty' | 'missing' | 'unreadable';
   loaded: number;
   skipped: number;
   builtAt?: string;
@@ -52,20 +58,19 @@ export interface SeedLoadResult {
 }
 
 /**
- * Loads the seed into the store, but only when the store is empty.
+ * Loads the seed when the store is empty, or when a newer seed is committed.
  *
- * Guarding on emptiness is what stops a container restart from overwriting
- * freshly fetched live prices with months-old committed ones.
+ * The emptiness guard exists so a container restart cannot overwrite freshly
+ * fetched live prices with older committed ones. The newer-seed exception is
+ * narrow enough to keep that: a seed only replaces rows it has an entry for,
+ * on the same uniqueness key, and only when the committed file was built
+ * after the edition already in the store.
  */
-export function loadSeedIfEmpty(
+export function loadSeedIfNeeded(
   store: PriceStore,
   seedPath: string,
   logger: Logger,
 ): SeedLoadResult {
-  if (!store.isEmpty) {
-    return { status: 'store-not-empty', loaded: 0, skipped: 0 };
-  }
-
   let text: string;
   try {
     text = readFileSync(seedPath, 'utf8');
@@ -91,6 +96,17 @@ export function loadSeedIfEmpty(
   }
 
   const fetchedAt = file.data.builtAt;
+
+  // A non-empty store accepts a seed only to upgrade a seed it already has.
+  // A store holding live prices and no seed was filled from upstream, and
+  // burying that under committed rows is exactly what the emptiness guard
+  // was written to prevent.
+  const loadedEdition = store.newestSeedBuiltAt();
+  const refreshing = !store.isEmpty;
+  if (refreshing && (loadedEdition === null || loadedEdition >= fetchedAt)) {
+    return { status: 'store-not-empty', loaded: 0, skipped: 0, builtAt: fetchedAt };
+  }
+
   const records: PriceRecord[] = [];
   let skipped = 0;
 
@@ -116,11 +132,30 @@ export function loadSeedIfEmpty(
     });
   }
 
-  const loaded = store.upsertMany(records);
+  // Even when upgrading, a row fetched from upstream outranks a committed
+  // one for the same mandi, crop, variety, grade and day.
+  const protectedKeys = refreshing ? store.nonSeedKeys() : new Set<string>();
+  const writable =
+    protectedKeys.size === 0
+      ? records
+      : records.filter((r) => !protectedKeys.has(PriceStore.rowKey(r)));
+
+  const loaded = store.upsertMany(writable);
   logger.info(
-    { loaded, skipped, builtAt: file.data.builtAt, provenance: file.data.provenance },
-    'seed loaded into empty store',
+    {
+      loaded,
+      skipped,
+      builtAt: file.data.builtAt,
+      previousEdition: loadedEdition,
+      provenance: file.data.provenance,
+    },
+    refreshing ? 'newer seed applied over the stored one' : 'seed loaded into empty store',
   );
 
-  return { status: 'loaded', loaded, skipped, builtAt: file.data.builtAt };
+  return {
+    status: refreshing ? 'refreshed' : 'loaded',
+    loaded,
+    skipped,
+    builtAt: file.data.builtAt,
+  };
 }

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { loadSeedIfEmpty } from './seed.js';
+import { loadSeedIfNeeded } from './seed.js';
 import { PriceStore } from './store.js';
 import { makeRecord, silentLogger } from '../../test/helpers.js';
 
@@ -38,7 +38,7 @@ function seedFile(records: unknown[]) {
   };
 }
 
-describe('loadSeedIfEmpty', () => {
+describe('loadSeedIfNeeded', () => {
   let store: PriceStore;
   beforeEach(() => {
     store = new PriceStore({ path: ':memory:', logger: silentLogger() });
@@ -46,7 +46,7 @@ describe('loadSeedIfEmpty', () => {
 
   it('loads into an empty store and labels every row as seed', () => {
     const path = writeSeed(seedFile([seedRow(), seedRow({ market: 'Pimpalgaon' })]));
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
 
     expect(result.status).toBe('loaded');
     expect(result.loaded).toBe(2);
@@ -64,7 +64,7 @@ describe('loadSeedIfEmpty', () => {
     store.upsertMany([makeRecord({ modalPrice: 1850, source: 'live' })]);
 
     const path = writeSeed(seedFile([seedRow({ modalPrice: 1 })]));
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
 
     expect(result.status).toBe('store-not-empty');
     expect(result.loaded).toBe(0);
@@ -79,7 +79,7 @@ describe('loadSeedIfEmpty', () => {
         seedRow({ market: 'Bad Mandi', minPrice: 0.12, maxPrice: 0.12, modalPrice: 0.12 }),
       ]),
     );
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
 
     expect(result.loaded).toBe(1);
     expect(result.skipped).toBe(1);
@@ -90,7 +90,7 @@ describe('loadSeedIfEmpty', () => {
     const path = writeSeed(
       seedFile([{ junk: true }, seedRow(), { state: 'Maharashtra' }]),
     );
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
 
     expect(result.loaded).toBe(1);
     expect(result.skipped).toBe(2);
@@ -98,27 +98,27 @@ describe('loadSeedIfEmpty', () => {
 
   it('rejects a non-ISO arrival date rather than storing an unspeakable one', () => {
     const path = writeSeed(seedFile([seedRow({ arrivalDate: '28/11/2026' })]));
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
     expect(result.loaded).toBe(0);
     expect(result.skipped).toBe(1);
   });
 
   it('survives a missing seed file', () => {
-    const result = loadSeedIfEmpty(store, '/nonexistent/seed.json', silentLogger());
+    const result = loadSeedIfNeeded(store, '/nonexistent/seed.json', silentLogger());
     expect(result.status).toBe('missing');
     expect(store.isEmpty).toBe(true);
   });
 
   it('survives invalid JSON', () => {
     const path = writeSeed('{ not json');
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
     expect(result.status).toBe('unreadable');
     expect(result.detail).toBe('invalid JSON');
   });
 
   it('survives a file of the wrong shape', () => {
     const path = writeSeed({ hello: 'world' });
-    const result = loadSeedIfEmpty(store, path, silentLogger());
+    const result = loadSeedIfNeeded(store, path, silentLogger());
     expect(result.status).toBe('unreadable');
     expect(result.detail).toBe('unexpected shape');
   });
@@ -129,7 +129,7 @@ describe('the committed seed', () => {
     // Against the real data/seed.json, not a fixture: this is the acceptance
     // test for "fresh clone, no .env, still answers".
     const store = new PriceStore({ path: ':memory:', logger: silentLogger() });
-    const result = loadSeedIfEmpty(store, 'data/seed.json', silentLogger());
+    const result = loadSeedIfNeeded(store, 'data/seed.json', silentLogger());
 
     expect(result.status).toBe('loaded');
     expect(result.loaded).toBeGreaterThan(1_000);

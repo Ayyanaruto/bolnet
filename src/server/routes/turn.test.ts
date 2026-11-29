@@ -45,7 +45,7 @@ describe('POST /api/turn', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/turn',
-      payload: { sessionId: 'http-1', text: 'लासलगाँव में प्याज़ का भाव' },
+      payload: { sessionId: 'http-1', text: 'नागपुर में प्याज़ का भाव' },
     });
 
     expect(res.statusCode).toBe(200);
@@ -55,7 +55,7 @@ describe('POST /api/turn', () => {
     expect(body.reply).toContain('रुपये क्विंटल');
     // A real record from the committed seed, not a fixture.
     expect(body.record.commodity).toBe('Onion');
-    expect(body.record.market).toContain('Lasalgaon');
+    expect(body.record.market).toContain('Nagpur');
     expect(body.record.unit).toBe('INR/quintal');
     expect(body.record.sourceName).toContain('data.gov.in');
     expect(body.record.arrivalDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -80,7 +80,7 @@ describe('POST /api/turn', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/turn',
-      payload: { sessionId: 'http-2', text: 'लासलगाँव' },
+      payload: { sessionId: 'http-2', text: 'नागपुर' },
     });
 
     expect(res.json().record?.commodity).toBe('Onion');
@@ -184,7 +184,7 @@ describe('GET /api/events', () => {
     await app.inject({
       method: 'POST',
       url: '/api/turn',
-      payload: { sessionId: 'sse-1', text: 'लासलगाँव में प्याज़ का भाव' },
+      payload: { sessionId: 'sse-1', text: 'नागपुर में प्याज़ का भाव' },
     });
 
     const steps = data.events.history('sse-1');
@@ -227,7 +227,7 @@ describe('metrics', () => {
     await app.inject({
       method: 'POST',
       url: '/api/turn',
-      payload: { sessionId: 'metric-1', text: 'लासलगाँव में प्याज़ का भाव' },
+      payload: { sessionId: 'metric-1', text: 'नागपुर में प्याज़ का भाव' },
     });
 
     const res = await app.inject({ method: 'GET', url: '/api/metrics' });

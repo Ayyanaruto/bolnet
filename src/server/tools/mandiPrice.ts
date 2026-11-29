@@ -154,18 +154,30 @@ export class MandiPriceTool {
         ? null
         : markets.find(request.previousMarket).best;
 
-    const match = markets.find(request.market, {
+    let match = markets.find(request.market, {
       preferState: previousMarket?.state ?? request.state,
       ...(previousMarket === null ? {} : { preferDistrict: previousMarket.district }),
     });
 
     if (match.best === null && match.options.length > 1) {
-      const options = match.options.slice(0, 3);
-      return {
-        status: 'ambiguous',
-        speak: answers.chooseMarket(options),
-        options: options.map((o) => spokenName(o)),
-      };
+      // The data often settles the question the name could not. Two mandis
+      // answer to "लासलगाँव" — Niphad and Vinchur — and asking which is right
+      // only while both actually trade the crop. Where one does and the other
+      // does not, the menu is a question with one real answer, so it is
+      // skipped and that mandi is used.
+      const stocking = match.options.filter(
+        (o) => this.deps.store.findLatest({ commodity, market: o.market, state: o.state }) !== null,
+      );
+
+      if (stocking.length !== 1) {
+        const options = (stocking.length > 1 ? stocking : match.options).slice(0, 3);
+        return {
+          status: 'ambiguous',
+          speak: answers.chooseMarket(options),
+          options: options.map((o) => spokenName(o)),
+        };
+      }
+      match = { best: stocking[0] as MarketRef, options: [] };
     }
 
     if (match.best === null) {

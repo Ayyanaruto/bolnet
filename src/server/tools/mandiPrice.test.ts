@@ -268,13 +268,13 @@ describe('the phone and the web say the same words', () => {
     const web = await app.inject({
       method: 'POST',
       url: '/api/turn',
-      payload: { sessionId: 'parity', text: 'लासलगाँव में प्याज़ का भाव' },
+      payload: { sessionId: 'parity', text: 'नागपुर में प्याज़ का भाव' },
     });
 
     const phone = await app.inject({
       method: 'POST',
       url: '/api/tools/mandi-price',
-      payload: { commodity: 'प्याज़', market: 'लासलगाँव' },
+      payload: { commodity: 'प्याज़', market: 'नागपुर' },
     });
 
     expect(phone.statusCode).toBe(200);
@@ -304,7 +304,7 @@ describe('bearer auth', () => {
     return { app, data };
   }
 
-  const body = { commodity: 'प्याज़', market: 'लासलगाँव' };
+  const body = { commodity: 'प्याज़', market: 'नागपुर' };
 
   it('is open when no token is configured, so a keyless clone can be tested', async () => {
     const { app, data } = await appWithToken(undefined);
@@ -722,5 +722,40 @@ describe('a question the caller can actually answer', () => {
       expect(result.speak).toContain('Pune Moshi');
       expect(result.speak).not.toMatch(/Pune है, या Pune\?/);
     }
+  });
+});
+
+describe('two yards answering to one name', () => {
+  /**
+   * The fuller snapshot brought a second Lasalgaon. Niphad and Vinchur are
+   * both real yards in Nashik and both traded onion that day, at ₹2,691 and
+   * ₹2,800 — a spread of over ₹100 a quintal. Picking one silently would
+   * misreport by that much, so the caller is asked.
+   *
+   * This is the committed seed rather than a fixture, because the point is
+   * that the real data is genuinely ambiguous here.
+   */
+  const yards = [
+    makeRecord({ market: 'Lasalgaon(Niphad)', district: 'Nashik', commodity: 'Onion', modalPrice: 2691, source: 'seed' }),
+    makeRecord({ market: 'Lasalgaon(Vinchur)', district: 'Nashik', commodity: 'Onion', modalPrice: 2800, source: 'seed' }),
+    makeRecord({ market: 'Lasalgaon(Niphad)', district: 'Nashik', commodity: 'Tomato', modalPrice: 1400, source: 'seed' }),
+  ];
+
+  it('asks which yard when both trade the crop', async () => {
+    const result = await tool(yards).handle({ commodity: 'प्याज़', market: 'लासलगाँव' });
+
+    expect(result.status).toBe('ambiguous');
+    expect(result.speak).toContain('Lasalgaon Niphad');
+    expect(result.speak).toContain('Lasalgaon Vinchur');
+  });
+
+  it('does not ask when only one of them trades it', async () => {
+    // Tomato is at Niphad alone, so the menu would be a question with one
+    // real answer. The data settles what the name could not.
+    const result = await tool(yards).handle({ commodity: 'टमाटर', market: 'लासलगाँव' });
+
+    expect(result.status).toBe('ok');
+    expect(result.record?.market).toBe('Lasalgaon(Niphad)');
+    expect(result.speak).toContain('1,400');
   });
 });

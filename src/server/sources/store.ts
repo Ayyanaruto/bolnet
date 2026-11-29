@@ -331,6 +331,64 @@ export class PriceStore {
       }) as Array<MarketRef & { modalPrice: number; arrivalDate: string }>;
   }
 
+  /**
+   * When the seed currently in the store was built.
+   *
+   * Seeded rows carry the seed file's `builtAt` as their `fetched_at`, so
+   * this answers "which edition of the committed seed is loaded" and lets a
+   * newer one be recognised on boot.
+   */
+  newestSeedBuiltAt(): string | null {
+    const row = this.db
+      .prepare(`SELECT MAX(fetched_at) AS newest FROM prices WHERE source = 'seed'`)
+      .get() as { newest: string | null } | undefined;
+    return row?.newest ?? null;
+  }
+
+  /**
+   * Keys of every row that did not come from the seed.
+   *
+   * Used when a newer seed is applied over an existing store: those rows were
+   * fetched from upstream and are at least as current as anything committed,
+   * so the seed must not bury them.
+   */
+  nonSeedKeys(): Set<string> {
+    const rows = this.db
+      .prepare(
+        `SELECT state_key, district, market_key, commodity_key, variety, grade, arrival_date
+           FROM prices
+          WHERE source != 'seed'`,
+      )
+      .all() as Array<Record<string, string>>;
+
+    return new Set(
+      rows.map((r) =>
+        [
+          r.state_key,
+          r.district,
+          r.market_key,
+          r.commodity_key,
+          r.variety,
+          r.grade,
+          r.arrival_date,
+        ].join('|'),
+      ),
+    );
+  }
+
+  /** The same key shape, for a record not yet stored. */
+  static rowKey(r: PriceRecord): string {
+    return [
+      matchKey(r.state),
+      r.district,
+      matchKey(r.market),
+      matchKey(r.commodity),
+      r.variety,
+      r.grade,
+      r.arrivalDate,
+    ].join('|');
+  }
+
   /** Distinct commodities held, for diagnostics and the refresher's planning. */
   listCommodities(): string[] {
     const rows = this.db

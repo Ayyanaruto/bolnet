@@ -10,10 +10,10 @@ and both channels say the same words because both run the same code.
 🌐  https://bolnet-production.up.railway.app
 ```
 
-> कॉलर: लासलगाँव में प्याज़ का भाव क्या है?
+> कॉलर: नागपुर में प्याज़ का भाव क्या है?
 >
-> बोलनेट: कल Lasalgaon में प्याज़ का भाव 2,800 रुपये क्विंटल था, यानी लगभग 28 रुपये
-> किलो। सबसे कम 1,200, सबसे ज़्यादा 3,400। किसी और मंडी का भाव बताऊँ?
+> बोलनेट: कल Nagpur में प्याज़ का भाव 3,750 रुपये क्विंटल था, यानी लगभग 38 रुपये
+> किलो। सबसे कम 3,000, सबसे ज़्यादा 4,000। किसी और मंडी का भाव बताऊँ?
 
 Prices come from **data.gov.in's Agmarknet daily record** — the Government of
 India's own publication — through its documented API. Nothing is scraped and no
@@ -28,8 +28,8 @@ ignores date filters silently.
 docker compose up --build
 ```
 
-No `.env`, no keys, nothing to sign up for. It boots with 10,862 real prices
-from 997 mandis already in it, prints one line per disabled feature, and serves
+No `.env`, no keys, nothing to sign up for. It boots with 14,863 real prices
+from 1,623 mandis already in it, prints one line per disabled feature, and serves
 the full conversation on <http://localhost:3000>.
 
 Without Docker:
@@ -94,7 +94,7 @@ for word, and a test pins the two strings together rather than trusting it.
 
 | Piece | Where | Job |
 |---|---|---|
-| Hindi understanding | `src/server/nlu/` | Devanagari → Latin → consonant frame, a 76-crop dictionary, a fuzzy index over all 997 mandis |
+| Hindi understanding | `src/server/nlu/` | Devanagari → Latin → consonant frame, a 76-crop dictionary, a fuzzy index over all 1,623 mandis |
 | The request path | `src/server/core/priceService.ts` | the four tiers above, under a hard latency deadline |
 | The spoken sentence | `src/server/answer/` | one builder, both channels, dates always said aloud |
 | Upstream | `src/server/sources/` | data.gov.in client, circuit breaker, background refresher |
@@ -135,15 +135,18 @@ service is for.
 ## Looking at the data yourself
 
 ```
-GET /api/data/summary                      # 10,862 records · 997 markets · 212 crops · 24 states
+GET /api/data/summary                      # 14,863 records · 1,623 markets · 248 crops · 26 states
 GET /api/data?q=lasalgaon                  # search mandi, district, state or crop
 GET /api/data/market/Lasalgaon(Vinchur)    # one mandi's crops, with Hindi names
 ```
 
-Worth knowing before a demo: a *random* crop at a *random* mandi has data only
-about 13% of the time, because the median mandi reports just three crops on a
-given day. That is the data, not a defect — and these endpoints are how you find
-the pairs that work.
+Worth knowing before a demo: most mandis report only a handful of crops on any
+given day, so a *random* crop at a *random* mandi usually has no price. That is
+the data, not a defect — and these endpoints are how you find the pairs that do.
+
+Two mandis can also answer to one name. Lasalgaon has a Niphad yard and a
+Vinchur yard, both trading onion that day at prices over ₹100 apart, so asking
+which is meant is the correct answer rather than a failure to match.
 
 ## Does it do what was asked?
 
@@ -156,7 +159,7 @@ hidden.
 
 ```
 npm run dev        # Vite + Fastify, /api proxied
-npm test           # 408 tests
+npm test           # 435 tests
 npm run typecheck
 npm run lint
 ```
