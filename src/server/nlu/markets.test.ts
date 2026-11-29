@@ -346,3 +346,29 @@ describe('APMC is part of the name a caller says, not part of the place', () => 
     expect(reached.map((m) => m.market)).toContain(expected);
   });
 });
+
+describe('the conversation state filters, it does not corroborate', () => {
+  /**
+   * Caught while verifying a demo script. "ठाणे", with Khed in Pune under
+   * discussion, came back as Paithan's price stated as fact.
+   *
+   * Agreeing with the state the caller is already in had been treated as
+   * evidence that a fuzzy match was right. Over 1,624 markets some weak
+   * match is almost always in the right state, so the guard had quietly
+   * become a rubber stamp. The state rejects a match from the far side of
+   * the country; only the spelling can promote one.
+   */
+  const wide = new MarketIndex([
+    ...MARKETS,
+    { market: 'Paithan', district: 'Chattrapati Sambhajinagar', state: 'Maharashtra' },
+  ]);
+
+  it('does not assert a fuzzy match merely because the state agrees', () => {
+    const result = wide.find('ठाणे', { preferState: 'Maharashtra' });
+    expect(result.best).toBeNull();
+  });
+
+  it('still asserts one whose spelling matches', () => {
+    expect(wide.find('पैठण', { preferState: 'Maharashtra' }).best?.market).toBe('Paithan');
+  });
+});

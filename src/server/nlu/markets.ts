@@ -438,13 +438,16 @@ export class MarketIndex {
     const top2 = preferred[0] ?? top;
     const runnerUp = preferred[1];
     if (runnerUp === undefined || runnerUp.score - top2.score >= DECISIVE_MARGIN) {
-      // Same corroboration rule as the skeleton tier: "ठाणे" reaching
-      // "Thanesar APMC" in Haryana is a guess, not an answer, so it is offered
-      // rather than asserted.
-      if (
-        (context.preferState !== undefined && sameText(top2.market.state, context.preferState)) ||
-        nameSpelledLike(latin, top2.market)
-      ) {
+      // A fuzzy hit is asserted only when it is spelled like what was said.
+      //
+      // Agreeing with the conversation's state was once part of this test,
+      // and it was wrong: the state is a filter that rejects a match from the
+      // far side of the country, never evidence that this one is right. Over
+      // 1,624 markets some weak match is almost always in the right state, so
+      // treating that as corroboration turned the guard into a rubber stamp —
+      // "ठाणे", with Khed in Pune under discussion, came back as Paithan's
+      // price stated as fact.
+      if (nameSpelledLike(latin, top2.market)) {
         return { best: top2.market, options: [], tier: 'fuzzy' };
       }
       return { best: null, options: [top2.market], tier: 'fuzzy' };
