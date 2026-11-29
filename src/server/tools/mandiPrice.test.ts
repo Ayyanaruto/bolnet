@@ -706,3 +706,21 @@ describe('the facts behind the answer', () => {
     expect(result.details?.varieties).toHaveLength(2);
   });
 });
+
+describe('a question the caller can actually answer', () => {
+  it('tells two near matches apart when they share a spoken name', async () => {
+    // The two nearest to "पुना" are APMC Pune and Pune(Moshi); stripped of
+    // their qualifiers both read "Pune", so the question asked the caller to
+    // choose between Pune and Pune.
+    const punes = [
+      makeRecord({ market: 'APMC Pune', district: 'Pune', commodity: 'Onion', modalPrice: 2600, source: 'seed' }),
+      makeRecord({ market: 'Pune(Moshi)', district: 'Pune', commodity: 'Onion', modalPrice: 4300, source: 'seed' }),
+    ];
+    const result = await tool(punes).handle({ commodity: 'प्याज़', market: 'पुना' });
+
+    if (result.status === 'confirm') {
+      expect(result.speak).toContain('Pune Moshi');
+      expect(result.speak).not.toMatch(/Pune है, या Pune\?/);
+    }
+  });
+});

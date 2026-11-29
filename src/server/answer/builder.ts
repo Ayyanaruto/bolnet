@@ -289,7 +289,12 @@ export class AnswerBuilder {
    * the move that is both safe and useful.
    */
   didYouMeanMarket(options: readonly { market: string }[]): string {
-    const named = options.slice(0, 2).map((o) => marketName(o));
+    // Distinct names, or the question is unanswerable: the two nearest
+    // matches for "पुना" are APMC Pune and Pune(Moshi), and without the
+    // qualifier that reads "क्या आपका मतलब Pune है, या Pune?".
+    const shown = options.slice(0, 2);
+    const named = distinctNames(shown);
+
     if (named.length === 1) return `क्या आपका मतलब ${named[0] as string} मंडी है?`;
     return `क्या आपका मतलब ${named[0] as string} है, या ${named[1] as string}?`;
   }
