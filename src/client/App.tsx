@@ -7,7 +7,7 @@
  * anyone who wants to check the answer against the official record.
  */
 
-import { Alert, Container, Grid, Group, Paper, Stack, Text, Title } from '@mantine/core';
+import { Alert, Anchor, Container, Grid, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { useConversation } from './lib/useConversation.js';
 import { Badges } from './components/Badges.js';
 import { Caption, Keypad, MicButton, MicNotice, Transcript, TypeBox } from './components/Phone.js';
@@ -45,6 +45,29 @@ export function App() {
             <Text size="lg" c="dimmed">
               मंडी का भाव, बोलकर पूछिए
             </Text>
+
+            {/*
+              The phone line is the product; this page is the second channel.
+              Anyone arriving here from a link would otherwise never learn the
+              number exists, so it sits under the title as a tel: link — one
+              tap to dial on the device most visitors are holding.
+            */}
+            <Anchor
+              href="tel:+918064278602"
+              underline="never"
+              c="inherit"
+              aria-label="फ़ोन करें, नौ one eight zero six four two seven eight six zero two"
+            >
+              <Group gap={6} align="center" wrap="nowrap" mt={4}>
+                <Text size="lg">📞</Text>
+                <Text size="lg" fw={600} style={{ letterSpacing: '.01em' }}>
+                  +91 80 6427 8602
+                </Text>
+                <Text size="sm" c="dimmed">
+                  — बिना इंटरनेट, किसी भी फ़ोन से
+                </Text>
+              </Group>
+            </Anchor>
           </Stack>
 
           <Badges
