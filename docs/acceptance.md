@@ -18,6 +18,10 @@ PORT=3999 node dist/server/index.js        # no .env anywhere
 | 3 | What is on is discoverable | `GET /api/capabilities` | **pass** — `{voice:"browser", nlu:"rules", data:"seed", phoneTool:"open"}` |
 | 4 | Usable data present from the start | boot log | **pass** — seed loaded 10,862 rows · 997 markets · 212 crops · 24 states |
 
+The figures in row 4 are what that run saw. The seed has grown since, and a
+clone today loads **37,631 rows · 2,055 markets · 278 crops · 29 states** across
+three trading days — the check is the same, the snapshot behind it is larger.
+
 `docker compose up --build` is the documented entry point and the compose file
 carries `env_file: {required: false}` so it starts without one. The image itself
 is verified continuously: Railway builds this same Dockerfile and runs it in

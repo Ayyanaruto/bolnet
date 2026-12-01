@@ -12,7 +12,7 @@ and both channels say the same words because both run the same code.
 
 > कॉलर: नागपुर में प्याज़ का भाव क्या है?
 >
-> बोलनेट: कल Nagpur में प्याज़ का भाव 3,750 रुपये क्विंटल था, यानी लगभग 38 रुपये
+> बोलनेट: आज Nagpur में प्याज़ का भाव 3,750 रुपये क्विंटल था, यानी लगभग 38 रुपये
 > किलो। सबसे कम 3,000, सबसे ज़्यादा 4,000। किसी और मंडी का भाव बताऊँ?
 
 Prices come from **data.gov.in's Agmarknet daily record** — the Government of
@@ -28,8 +28,8 @@ ignores date filters silently.
 docker compose up --build
 ```
 
-No `.env`, no keys, nothing to sign up for. It boots with 14,863 real prices
-from 1,623 mandis already in it, prints one line per disabled feature, and serves
+No `.env`, no keys, nothing to sign up for. It boots with 37,631 real prices
+from 2,055 mandis already in it, prints one line per disabled feature, and serves
 the full conversation on <http://localhost:3000>.
 
 Without Docker:
@@ -92,7 +92,7 @@ if you want the keyed features on. Nothing here is required to start.
 | `NODE_ENV` | `development` | `production` logs JSON, `development` pretty-prints |
 | `LOG_LEVEL` | `info` | `fatal` … `trace`, or `silent` |
 | `DATAGOV_API_KEY` | _unset_ | Free key from data.gov.in. Absent: no upstream calls at all |
-| `DATAGOV_RESOURCE_ID` | `9ef84268-…` | The Agmarknet daily-price resource, verified 2026-11-28 |
+| `DATAGOV_RESOURCE_ID` | `9ef84268-…` | The Agmarknet daily-price resource, verified 2026-12-01 |
 | `REFRESH_STATES` | `Maharashtra` | Comma-separated states the background refresher keeps warm |
 | `REFRESH_INTERVAL_MIN` | `60` | Minutes between refresh cycles; upstream publishes ~daily |
 | `OPENAI_API_KEY` | _unset_ | Absent: the rule-based parser handles every turn |
@@ -134,7 +134,7 @@ for word, and a test pins the two strings together rather than trusting it.
 
 | Piece | Where | Job |
 |---|---|---|
-| Hindi understanding | `src/server/nlu/` | Devanagari → Latin → consonant frame, a 76-crop dictionary, a fuzzy index over all 1,623 mandis |
+| Hindi understanding | `src/server/nlu/` | Devanagari → Latin → consonant frame, a 76-crop dictionary, a fuzzy index over all 2,055 mandis |
 | The request path | `src/server/core/priceService.ts` | the four tiers above, under a hard latency deadline |
 | The spoken sentence | `src/server/answer/` | one builder, both channels, dates always said aloud |
 | Upstream | `src/server/sources/` | data.gov.in client, circuit breaker, background refresher |
@@ -145,8 +145,10 @@ for word, and a test pins the two strings together rather than trusting it.
 Agmarknet publishes one snapshot a day, and a mandi that did not trade simply is
 not in it. So the date is part of the answer, not a footnote:
 
-- **आज** / **कल** / **परसों**, then an explicit date beyond that. The example at
-  the top says *कल* because that price is genuinely yesterday's.
+- **आज** / **कल** / **परसों**, then an explicit date beyond that. Which word
+  appears is decided by the row, never by the rebuild: the committed seed holds
+  three trading days, so Nagpur answers *आज* while Nasik — which did not trade
+  onion today — says *28 नवंबर* and means it.
 - `live` means a fetch that just completed. A row read back from disk is
   `cache`, even if it was live two hours ago. A seeded row stays `seed` for
   life. The badge in the UI shows which.
@@ -175,7 +177,7 @@ service is for.
 ## Looking at the data yourself
 
 ```
-GET /api/data/summary                      # 14,863 records · 1,623 markets · 248 crops · 26 states
+GET /api/data/summary                      # 37,631 records · 2,055 markets · 278 crops · 29 states
 GET /api/data?q=lasalgaon                  # search mandi, district, state or crop
 GET /api/data/market/Lasalgaon(Vinchur)    # one mandi's crops, with Hindi names
 ```

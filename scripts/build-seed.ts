@@ -6,6 +6,8 @@
  *   --from-api   pages through today's national snapshot (needs DATAGOV_API_KEY)
  *   --from-csv   reads bulk exports placed in data/raw/ (data.gov.in bulk
  *                download, AIKosh or NDAP)
+ *   --keep-existing  starts from the committed seed, so a rebuild adds a day
+ *                rather than replacing one
  *
  * The API route gives one day: whatever reported today, nationally. That is
  * enough for a keyless clone to answer, but one day never contains every
@@ -13,10 +15,19 @@
  * adds the breadth and the history. Both can be combined; rows are merged on
  * the same uniqueness rule the store uses, newest arrival date winning.
  *
+ * `--keep-existing` exists because one snapshot is never one day's worth of
+ * mandis. Upstream publishes only the markets that traded, so a Sunday file
+ * holds about half a Saturday's — and replacing the seed with it would delete
+ * Nagpur, Lasalgaon and Indore from the data outright. Keeping the previous
+ * day means a mandi that traded today answers आज and one whose last session was
+ * yesterday answers कल, which is the honest answer in both cases. `--keep-days`
+ * then bounds how many trading days accumulate, because the seed is committed
+ * and each day costs about 2.5 MB.
+ *
  * Usage:
  *   npx tsx scripts/build-seed.ts --from-api
  *   npx tsx scripts/build-seed.ts --from-csv data/raw/agmarknet.csv
- *   npx tsx scripts/build-seed.ts --from-api --from-csv data/raw/*.csv --days 30
+ *   npx tsx scripts/build-seed.ts --from-api --keep-existing --keep-days 2
  */
 
 import { readFileSync, writeFileSync, existsSync, statSync } from 'node:fs';
@@ -355,6 +366,10 @@ async function main(): Promise<void> {
     }
   }
 
+  const keepExisting = args.includes('--keep-existing');
+  const keepDaysArg = args.indexOf('--keep-days');
+  const keepDays = keepDaysArg >= 0 ? Number(args[keepDaysArg + 1]) : null;
+
   const daysArg = args.indexOf('--days');
   const days = daysArg >= 0 ? Number(args[daysArg + 1]) : 30;
   const cutoffIso =
@@ -362,7 +377,7 @@ async function main(): Promise<void> {
       ? new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10)
       : null;
 
-  if (!useApi && csvPaths.length === 0) {
+  if (!useApi && csvPaths.length === 0 && !keepExisting) {
     console.error(
       'Nothing to do. Pass --from-api and/or --from-csv <path…>\n' +
         '  npx tsx scripts/build-seed.ts --from-api\n' +
@@ -374,6 +389,26 @@ async function main(): Promise<void> {
   const stats = emptyStats();
   const all: SeedRow[] = [];
   const provenance: string[] = [];
+
+  // Listed first on purpose: the merge lets a later source overwrite the same
+  // market-day, so a freshly fetched row replaces its seeded counterpart while
+  // days that no longer appear upstream survive.
+  if (keepExisting) {
+    if (existsSync(OUT_PATH)) {
+      const prior = JSON.parse(readFileSync(OUT_PATH, 'utf8')) as { records?: SeedRow[] };
+      const rows = (prior.records ?? []).filter(
+        (r) => cutoffIso === null || r.arrivalDate >= cutoffIso,
+      );
+      console.log(`keeping ${rows.length} rows already in data/seed.json…`);
+      all.push(...rows);
+      stats.seen += prior.records?.length ?? 0;
+      stats.kept += rows.length;
+      stats.tooOld += (prior.records?.length ?? 0) - rows.length;
+      provenance.push('previous seed');
+    } else {
+      console.log('--keep-existing: no data/seed.json yet, starting fresh');
+    }
+  }
 
   for (const path of csvPaths) {
     const full = resolve(path);
@@ -401,7 +436,21 @@ async function main(): Promise<void> {
   const merged = new Map<string, SeedRow>();
   for (const row of all) merged.set(uniqueKey(row), row);
 
-  const records = [...merged.values()].sort(
+  let kept = [...merged.values()];
+  if (keepDays !== null && Number.isFinite(keepDays) && keepDays > 0) {
+    const newest = [...new Set(kept.map((r) => r.arrivalDate))].sort().reverse().slice(0, keepDays);
+    const allowed = new Set(newest);
+    const before = kept.length;
+    kept = kept.filter((r) => allowed.has(r.arrivalDate));
+    if (kept.length < before) {
+      console.log(
+        `  --keep-days ${keepDays}: dropped ${before - kept.length} rows ` +
+          `outside ${newest.slice().sort().join(', ')}`,
+      );
+    }
+  }
+
+  const records = kept.sort(
     (a, b) =>
       b.arrivalDate.localeCompare(a.arrivalDate) ||
       a.state.localeCompare(b.state) ||
@@ -442,10 +491,14 @@ async function main(): Promise<void> {
       `malformed ${stats.malformed}, older than ${days}d ${stats.tooOld})`,
   );
 
-  if (sizeMb > 5) {
+  // The budget is about clone and image cost, and this file is dense JSON that
+  // gzips about eighteen to one — three trading days measure 8.3 MB on disk but
+  // 0.46 MB in the pack git actually transfers. So the ceiling sits where the
+  // uncompressed read starts to matter rather than where the download does.
+  if (sizeMb > 12) {
     console.warn(
-      `\nWARNING: seed is ${sizeMb.toFixed(1)} MB, over the ~5 MB budget. ` +
-        'Narrow it with --days, or drop low-value states.',
+      `\nWARNING: seed is ${sizeMb.toFixed(1)} MB, over the ~12 MB budget. ` +
+        'Narrow it with --keep-days, --days, or drop low-value states.',
     );
   }
 }
